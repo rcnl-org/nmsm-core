@@ -6,6 +6,7 @@ import org.opensim.modeling.InverseKinematicsSolver
 import org.opensim.modeling.SimTKArrayCoordinateReference
 import org.opensim.modeling.Storage
 import org.opensim.modeling.ArrayStr
+import org.opensim.modeling.SimTKArrayDouble
 
 markerNames = verifyMarkerNames(markerFileName, markerNames);
 
@@ -37,12 +38,16 @@ for i=1:length(markerNames)
 end
 storage.setColumnLabels(names);
 
+numMarkers = ikSolver.getNumMarkersInUse();
+arrayDouble = org.opensim.modeling.SimTKArrayDouble(numMarkers, 0.0);
 for i = 1:numel(frameTimes)
     state.setTime(frameTimes(i));
     ikSolver.track(state);
-    error = [];
-    for j=0:ikSolver.getNumMarkersInUse()-1
-        error(length(error)+1) = ikSolver.computeCurrentMarkerError(j);
+    ikSolver.computeCurrentMarkerErrors(arrayDouble);
+    numMarkers = ikSolver.getNumMarkersInUse();
+    error = zeros(1, numMarkers);
+    for j = 1:numMarkers
+        error(j) = arrayDouble.at(j - 1);
     end
     addToRowToStorage(state, storage, error)
 end
