@@ -67,3 +67,23 @@ elseif version >= 40501
 ```
 
 GCP will now automatically use the single-thread MEX for the new OpenSim version. Treatment Optimization continues to use the standard multi-thread MEX through `pointKinematics.m`, which is unaffected by this change.
+
+## Compiling the Treatment Optimization MEX functions
+
+Treatment Optimization uses two faster MEX functions where they are built:
+
+- `InverseDynamicsModeledValues.cpp` → `inverseDynamicsModeledValuesMexWindowsXXXXX.mexw64`. This is inverse dynamics with the same outputs as `inverseDynamicsBasedModeledValuesMexWindows.cpp`, plus the hindfoot (calcaneus) position, orientation, and their rates used by shadow feet.
+- `PointKinematicsByBody.cpp` → `pointKinematicsByBodyMexWindowsXXXXX.mexw64`. This is point kinematics with the same interface as `PointKinematics.cpp`.
+
+Both resolve coordinate names once per call (shared code in `MexCoordinateIndices.h`) and write the state by index. Point kinematics reads each body's transform and velocity once per time point and computes every point on that body from them.
+
+To compile both for one OpenSim version, follow steps 1–3 above to set up the compiler. Then run, for example:
+
+```matlab
+compileTreatmentOptimizationMex("C:\OpenSim 4.5", 40500)
+compileTreatmentOptimizationMex("C:\OpenSim 4.6", 40600)
+```
+
+The first argument is the OpenSim installation folder (with its `sdk` folder), and the second is the version number from `getOpenSimVersion()`. An optional third argument gives the Windows SDK version, which defaults to `10.0.22621.0`.
+
+`hasTreatmentOptimizationMex.m` lists the versions these builds exist for (currently 4.5.0 and 4.6 or later). When you add a build for another version, update it along with the version checks in `pointKinematics.m`, `inverseDynamics.m`, and `initializeMexOrMatlabParallelFunctions.m`. Other versions keep using the older MEX functions, and Treatment Optimization then computes the shadow foot hindfoot kinematics in MATLAB from point kinematics.
