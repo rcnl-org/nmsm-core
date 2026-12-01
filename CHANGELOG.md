@@ -33,6 +33,7 @@
 - Added an error when a synergy name such as RightLeg_7 refers to a synergy that its group does not have.
 - Added an error when enforce_bilateral_symmetry is used with synergy groups that list mirrored muscles in different orders.
 - Added an error for an invalid <surrogate_model_polynomial_degree>.
+- Added an error when the MTLI passive_joint_moment cost term is used with passive trials that do not have 101 time points.
 
 ### Changed
 - Surrogate model creation is faster and no longer uses eval.
