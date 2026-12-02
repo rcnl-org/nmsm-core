@@ -31,18 +31,38 @@ function [constraint, constraints] = calcGpopsConstraint(constraints, ...
     constraintTermCalculations, allowedTypes, values, modeledValues, ...
     inputs)
 constraint = [];
+% Whether a term is allowed, and whether its calculation returns the
+% updated term, are found once and kept on the term. The GPOPS functions
+% keep their terms between calls, so later calls skip the ismember check
+% and the try/catch. The allowed check is keyed by the allowed types so
+% that terms never carry it between path and terminal constraints.
+allowedKey = strjoin(string(allowedTypes), ",");
 for i = 1:length(constraints)
     constraintTerm = constraints{i};
     if constraintTerm.isEnabled
-        if isfield(constraintTermCalculations, constraintTerm.type) && ...
-                any(ismember(allowedTypes, constraintTerm.type))
+        if ~isfield(constraintTerm, 'internalAllowedKey') || ...
+                ~strcmp(constraintTerm.internalAllowedKey, allowedKey)
+            constraintTerm.internalAllowedKey = allowedKey;
+            constraintTerm.internalIsAllowed = isfield( ...
+                constraintTermCalculations, constraintTerm.type) && ...
+                any(ismember(allowedTypes, constraintTerm.type));
+            constraints{i} = constraintTerm;
+        end
+        if constraintTerm.internalIsAllowed
             fn = constraintTermCalculations.(constraintTerm.type);
-            try
-                [newConstraint, constraints{i}] = ...
-                    fn(values, modeledValues, inputs, constraintTerm);
-            catch
+            if isfield(constraintTerm, 'internalReturnsTerm') && ...
+                    ~constraintTerm.internalReturnsTerm
                 newConstraint = fn(values, modeledValues, inputs, ...
                     constraintTerm);
+            else
+                try
+                    [newConstraint, constraints{i}] = ...
+                        fn(values, modeledValues, inputs, constraintTerm);
+                catch
+                    newConstraint = fn(values, modeledValues, inputs, ...
+                        constraintTerm);
+                    constraints{i}.internalReturnsTerm = false;
+                end
             end
             constraint = cat(2, constraint, newConstraint);
         else

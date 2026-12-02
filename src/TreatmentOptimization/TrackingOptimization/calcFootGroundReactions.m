@@ -60,47 +60,73 @@ for i = 1:length(params.contactSurfaces)
     end
 end
 end
-% markerPositions and markerVelocities are used for the spring forces.
-% momentArmPositions, if given, are the spring locations used for the
-% moments; otherwise markerPositions are used.
+% markerPositions and markerVelocities (frames x 3 x springs) are used for
+% the spring forces. momentArmPositions, if given, are the spring locations
+% used for the moments; otherwise markerPositions are used.
+%
+% This is the Ground Contact Personalization spring model
+% (calcModeledVerticalGroundReactionForce,
+% calcModeledHorizontalGroundReactionForces, and
+% calcModeledGroundReactionMoments) evaluated for all frames and springs
+% at once. Rows are frames and columns are springs.
 function [forces, moments] = calcGroundReactionForcesAndMoments(markerPositions, ...
     markerVelocities, springConstants, midfootSuperiorPosition, contactSurface, ...
     momentArmPositions)
-
-markerPositions = reshape(markerPositions, [], 3, size(springConstants, 2));
-markerVelocities = reshape(markerVelocities, [], 3, size(springConstants, 2));
+numSprings = size(springConstants, 2);
+numFrames = size(markerPositions, 1);
+if numSprings == 0
+    forces = zeros(numFrames, 3);
+    moments = zeros(numFrames, 3);
+    return
+end
+markerPositions = reshape(markerPositions, numFrames, 3, numSprings);
+markerVelocities = reshape(markerVelocities, numFrames, 3, numSprings);
 if nargin < 6
     momentArmPositions = markerPositions;
 else
-    momentArmPositions = reshape(momentArmPositions, [], 3, ...
-        size(springConstants, 2));
+    momentArmPositions = reshape(momentArmPositions, numFrames, 3, ...
+        numSprings);
 end
+height = reshape(markerPositions(:, 2, :), numFrames, numSprings);
+xVelocity = reshape(markerVelocities(:, 1, :), numFrames, numSprings);
+yVelocity = reshape(markerVelocities(:, 2, :), numFrames, numSprings);
+zVelocity = reshape(markerVelocities(:, 3, :), numFrames, numSprings);
 
-for i = 1:size(markerPositions, 1)
-markerKinematics.xPosition = squeeze(markerPositions(i, 1, :))';
-markerKinematics.height = squeeze(markerPositions(i, 2, :))';
-markerKinematics.zPosition = squeeze(markerPositions(i, 3, :))';
-markerKinematics.xVelocity = squeeze(markerVelocities(i, 1, :))';
-markerKinematics.yVelocity = squeeze(markerVelocities(i, 2, :))';
-markerKinematics.zVelocity = squeeze(markerVelocities(i, 3, :))';
+% Vertical force (see calcModeledVerticalGroundReactionForce)
+klow = 1e-1;
+h = 1e-3;
+c = 1e-3;
+ymax = 1e-2;
+v = (springConstants + klow) ./ (springConstants - klow);
+s = (springConstants - klow) ./ 2;
+constant = -s .* (v .* ymax - c .* log(cosh((ymax + h) ./ c)));
+height = height - contactSurface.restingSpringLength;
+height = 0.7 * tanh((1 / 0.7) * height);
+verticalForce = -s .* (v .* height - c .* log(cosh((height + h) ./ c))) ...
+    - constant;
+verticalForce = verticalForce .* (1 - contactSurface.dampingFactor * ...
+    yVelocity);
 
-springForces = zeros(3, size(markerPositions, 3));
+% Horizontal forces (see calcModeledHorizontalGroundReactionForces)
+slipOffset = 1e-4;
+xVelocity = xVelocity + contactSurface.beltSpeed;
+slipVelocity = (xVelocity .^ 2 + zVelocity .^ 2) .^ 0.5;
+slipVelocity(slipVelocity < 1e-10) = 0;
+horizontalForce = verticalForce .* ( ...
+    contactSurface.dynamicFrictionCoefficient * ...
+    tanh(slipVelocity / contactSurface.latchingVelocity) + ...
+    contactSurface.viscousFrictionCoefficient * slipVelocity);
+xForce = -xVelocity ./ (slipVelocity + slipOffset) .* horizontalForce;
+zForce = -zVelocity ./ (slipVelocity + slipOffset) .* horizontalForce;
 
-[forces(i, 2), springForces] = calcModeledVerticalGroundReactionForce( ...
-    springConstants, contactSurface.dampingFactor, contactSurface.restingSpringLength, ...
-    markerKinematics, springForces);
-
-contactSurface.springConstants = springConstants;
-
-[forces(i, 1), forces(i, 3), springForces] = ...
-    calcModeledHorizontalGroundReactionForces(contactSurface, ...
-    contactSurface.beltSpeed, contactSurface.latchingVelocity, markerKinematics, springForces);
-
-task.midfootSuperiorPosition = midfootSuperiorPosition';
-markerKinematics.xPosition = squeeze(momentArmPositions(i, 1, :))';
-markerKinematics.zPosition = squeeze(momentArmPositions(i, 3, :))';
-[moments(i, 1), moments(i, 2), moments(i, 3)] = ...
-    calcModeledGroundReactionMoments(contactSurface, task, markerKinematics, ...
-    springForces, i);
-end
+% Moments about the midfoot superior point projected onto the floor (see
+% calcModeledGroundReactionMoments): cross([dx, 0, dz], [Fx, Fy, Fz])
+xOffset = reshape(momentArmPositions(:, 1, :), numFrames, numSprings) - ...
+    midfootSuperiorPosition(:, 1);
+zOffset = reshape(momentArmPositions(:, 3, :), numFrames, numSprings) - ...
+    midfootSuperiorPosition(:, 3);
+forces = [sum(xForce, 2), sum(verticalForce, 2), sum(zForce, 2)];
+moments = [sum(-zOffset .* verticalForce, 2), ...
+    sum(zOffset .* xForce - xOffset .* zForce, 2), ...
+    sum(xOffset .* verticalForce, 2)];
 end
