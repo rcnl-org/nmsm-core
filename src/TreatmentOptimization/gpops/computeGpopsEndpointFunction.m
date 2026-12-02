@@ -35,13 +35,36 @@ function output = computeGpopsEndpointFunction(setup)
     if isfield(setup, "parameter")
         setup.phase.parameter = setup.parameter;
     end
-    values = makeGpopsValuesAsStruct(setup.phase, setup.auxdata);
-    if strcmp(setup.auxdata.toolName, "DesignOptimization")
-        [setup.auxdata, values] = updateSystemFromUserDefinedFunctions(setup.auxdata, values);
+    % GPOPS perturbs every endpoint variable, including the integrals,
+    % which do not change the modeled values. The last modeled values are
+    % reused when the endpoint states, times, and parameters are the same.
+    % Design Optimization is excluded because its user-defined functions
+    % can change the problem itself.
+    persistent lastEndpointKey lastValues lastModeledValues
+    endpointKey = [setup.phase.initialstate(:); ...
+        setup.phase.finalstate(:); setup.phase.initialtime; ...
+        setup.phase.finaltime];
+    if isfield(setup.phase, "parameter")
+        endpointKey = [endpointKey; setup.phase.parameter(:)];
     end
-    modeledValues = calcSynergyBasedModeledValues(values, setup.auxdata);
-    modeledValues = calcTorqueBasedModeledValues(values, setup.auxdata, ...
-        modeledValues);
+    canReuse = ~strcmp(setup.auxdata.toolName, "DesignOptimization");
+    if canReuse && isequal(endpointKey, lastEndpointKey)
+        values = lastValues;
+        modeledValues = lastModeledValues;
+    else
+        values = makeGpopsValuesAsStruct(setup.phase, setup.auxdata);
+        if strcmp(setup.auxdata.toolName, "DesignOptimization")
+            [setup.auxdata, values] = updateSystemFromUserDefinedFunctions(setup.auxdata, values);
+        end
+        modeledValues = calcSynergyBasedModeledValues(values, setup.auxdata);
+        modeledValues = calcTorqueBasedModeledValues(values, setup.auxdata, ...
+            modeledValues);
+        if canReuse
+            lastEndpointKey = endpointKey;
+            lastValues = values;
+            lastModeledValues = modeledValues;
+        end
+    end
     counter = 0;
     if valueOrAlternate(setup.auxdata, 'calculatePropulsiveImpulse', false)
         modeledValues.propulsiveImpulse = setup.phase.integral( ...
@@ -58,15 +81,22 @@ function output = computeGpopsEndpointFunction(setup)
     end
 
 persistent constraintTermCalculations, persistent allowedConstraintTypes;
+% Terms updated with cached indices are kept between calls (see
+% haveSameTerms)
+persistent cachedTerminalTerms cachedDiscreteCostTerms
 if isempty(allowedConstraintTypes)
     [constraintTermCalculations, allowedConstraintTypes] = ...
         generateConstraintTermStruct("terminal", ...
         setup.auxdata.controllerTypes, setup.auxdata.toolName);
 end
-event = ...
+if haveSameTerms(cachedTerminalTerms, setup.auxdata.terminal)
+    setup.auxdata.terminal = cachedTerminalTerms;
+end
+[event, setup.auxdata.terminal] = ...
     calcGpopsConstraint(setup.auxdata.terminal, ...
     constraintTermCalculations, allowedConstraintTypes, values, ...
     modeledValues, setup.auxdata);
+cachedTerminalTerms = setup.auxdata.terminal;
 if ~isempty(event)
     output.eventgroup.event = event;
 end
@@ -76,8 +106,12 @@ if isempty(allowedCostTypes)
     [costTermCalculations, allowedCostTypes] = ...
         generateCostTermStruct("discrete", setup.auxdata.controllerTypes, setup.auxdata.toolName);
 end
-discrete = calcTreatmentOptimizationCost( ...
+if haveSameTerms(cachedDiscreteCostTerms, setup.auxdata.costTerms)
+    setup.auxdata.costTerms = cachedDiscreteCostTerms;
+end
+[discrete, discreteAuxdata] = calcTreatmentOptimizationCost( ...
     costTermCalculations, allowedCostTypes, values, modeledValues, setup.auxdata);
+cachedDiscreteCostTerms = discreteAuxdata.costTerms;
 discreteObjective = sum(discrete) / length(discrete);
 if isnan(discreteObjective); discreteObjective = 0; end
 
