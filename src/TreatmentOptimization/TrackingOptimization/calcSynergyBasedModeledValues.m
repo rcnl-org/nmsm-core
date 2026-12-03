@@ -123,7 +123,7 @@ muscleActivations = values.controlSynergyActivations * values.synergyWeights;
 end
 
 function [jointAngles, jointVelocities] = getMuscleActuatedDOFs(values, inputs)
-persistent indexMatrix, persistent coordinatesPerMuscle;
+persistent indexMatrix, persistent coordinatesPerMuscle, persistent muscleColumns;
 if isempty(indexMatrix)
     indexMatrix = zeros(0, 3);
     coordinatesPerMuscle = zeros(1, inputs.numMuscles);
@@ -138,10 +138,19 @@ if isempty(indexMatrix)
             end
         end
         coordinatesPerMuscle(i) = counter - 1;
+        muscleColumns{i} = indexMatrix(indexMatrix(:, 1) == i, 3);
     end
 end
 jointAngles = cell(1, inputs.numMuscles);
 jointVelocities = jointAngles;
+if ~isa(values.positions, 'casadi.MX')
+    for i = 1 : inputs.numMuscles
+        columns = muscleColumns{i};
+        jointAngles{i} = values.positions(:, columns);
+        jointVelocities{i} = values.velocities(:, columns);
+    end
+    return
+end
 if isa(values.positions, 'casadi.MX')
     for i = 1 : inputs.numMuscles
         jointAngles{i} = casadi.MX.zeros(size(values.positions, 1), ...
