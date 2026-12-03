@@ -32,7 +32,18 @@
 % permissions and limitations under the License.                          %
 % ----------------------------------------------------------------------- %
 
-function modeledValues = calcSynergyBasedModeledValues(values, inputs)
+function modeledValues = calcSynergyBasedModeledValues(values, inputs, ...
+    activationsOnly)
+if nargin > 2 && activationsOnly && any(inputs.controllerTypes(2:3))
+    % Only muscle activations, without the surrogate model and muscle
+    % moments. Used by the endpoint function, whose built-in terms only
+    % need the activations (passed to inverse dynamics)
+    modeledValues = calcMuscleActivations(values, inputs);
+    modeledValues.normalizedFiberLength = [];
+    modeledValues.normalizedFiberVelocity = [];
+    modeledValues.muscleJointMoments = [];
+    return
+end
 if any(inputs.controllerTypes(2:3))
     [jointAngles, jointVelocities] = getMuscleActuatedDOFs(values, inputs);
     [muscleTendonLength, momentArms, muscleTendonVelocity] = ...
@@ -41,19 +52,8 @@ if any(inputs.controllerTypes(2:3))
         modeledValues.normalizedFiberVelocity] = ...
         calcNormalizedFiberQuantities(inputs, muscleTendonLength, ...
         muscleTendonVelocity);
-    if inputs.controllerTypes(2)
-        synergyMuscleActivations = ...
-            calcMuscleActivationFromSynergies(values);
-    else
-        synergyMuscleActivations = [];
-    end
-    modeledValues.muscleActivations = combineMuscleActivations(values, ...
-        inputs, synergyMuscleActivations);
-    if inputs.useActivationSaturation
-        modeledValues.muscleActivations = ...
-            applyActivationSaturation(modeledValues.muscleActivations, ...
-            inputs.activationSaturationSharpness);
-    end
+    activations = calcMuscleActivations(values, inputs);
+    modeledValues.muscleActivations = activations.muscleActivations;
     if strcmp(inputs.solverType, 'gpops')
         modeledValues.muscleJointMoments = ...
             calcTreatmentOptimizationMuscleJointMoments(inputs, ...
@@ -100,6 +100,22 @@ end
 normalizedFiberLengths = (muscleTendonLength - ...
     tendonSlackLength) ./ lengthDenom;
 normalizedFiberVelocities = muscleTendonVelocity ./ velocityDenom;
+end
+
+function modeledValues = calcMuscleActivations(values, inputs)
+if inputs.controllerTypes(2)
+    synergyMuscleActivations = ...
+        calcMuscleActivationFromSynergies(values);
+else
+    synergyMuscleActivations = [];
+end
+modeledValues.muscleActivations = combineMuscleActivations(values, ...
+    inputs, synergyMuscleActivations);
+if inputs.useActivationSaturation
+    modeledValues.muscleActivations = ...
+        applyActivationSaturation(modeledValues.muscleActivations, ...
+        inputs.activationSaturationSharpness);
+end
 end
 
 function muscleActivations = calcMuscleActivationFromSynergies(values)

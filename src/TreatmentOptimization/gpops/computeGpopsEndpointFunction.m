@@ -56,7 +56,14 @@ function output = computeGpopsEndpointFunction(setup)
         if strcmp(setup.auxdata.toolName, "DesignOptimization")
             [setup.auxdata, values] = updateSystemFromUserDefinedFunctions(setup.auxdata, values);
         end
-        modeledValues = calcSynergyBasedModeledValues(values, setup.auxdata);
+        % Built-in terminal and discrete terms never use the surrogate
+        % model or muscle moments, so only muscle activations are found
+        % unless a user-defined term could need them
+        activationsOnly = ~hasEnabledUserDefinedTerm( ...
+            setup.auxdata.terminal) && ...
+            ~hasEnabledUserDefinedTerm(setup.auxdata.costTerms);
+        modeledValues = calcSynergyBasedModeledValues(values, ...
+            setup.auxdata, activationsOnly);
         modeledValues = calcTorqueBasedModeledValues(values, setup.auxdata, ...
             modeledValues);
         if canReuse
@@ -146,6 +153,16 @@ else
 end
 
 output.objective = continuousObjective + discreteObjective;
+end
+
+function hasTerm = hasEnabledUserDefinedTerm(terms)
+hasTerm = false;
+for i = 1 : length(terms)
+    if terms{i}.isEnabled && strcmp(terms{i}.type, "user_defined")
+        hasTerm = true;
+        return
+    end
+end
 end
 
 function continuousObjective = normalizeCostByType(costTerms, ...
