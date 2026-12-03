@@ -74,6 +74,8 @@ if any(inputs.controllerTypes(2:3))
         save(fileName, "surrogateMuscles", "surrogateMusclesNumArgs");
         disp("Saved surrogate geometry to " + fileName);
     end
+    inputs.surrogateMonomials = makeSurrogateMonomials( ...
+        inputs.surrogateMuscles, inputs.surrogateMusclesNumArgs);
     updateRunStageGui(app, 'SurrogateModelLabel', 'off');
 end
 end
