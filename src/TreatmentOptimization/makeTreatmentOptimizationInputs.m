@@ -36,6 +36,7 @@ inputs = setupShadowFeet(inputs);
 %calc collocation point times
 inputs = computeCollocationPointTimes(inputs);
 inputs = splineExperimentalToCollocationPoints(inputs);
+inputs = makeKinematicConstraints(inputs);
 %spline experimental data to collocation point times
 inputs = makeStateDerivatives(inputs, params);
 inputs.contactSurfaces = prepareGroundContactSurfaces( ...

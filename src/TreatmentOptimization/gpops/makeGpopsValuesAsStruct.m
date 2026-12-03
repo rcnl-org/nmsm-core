@@ -54,6 +54,7 @@ values.accelerations = recombineFullAccelerations(values, inputs);
 if inputs.useJerk
     values.jerks = recombineFullJerks(values, inputs);
 end
+values = applyCoordinateCouplers(values, inputs);
 controlIndex = length(inputs.statesCoordinateNames) + 1;
 if inputs.useJerk
     stateIndex = length(inputs.statesCoordinateNames) * 3 + 1;
