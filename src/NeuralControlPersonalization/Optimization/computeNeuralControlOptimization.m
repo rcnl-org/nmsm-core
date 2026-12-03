@@ -87,6 +87,8 @@ else
         nonlinearConstraintFunction = [];
     end
 end
+initialValues = moveOffLowerBounds(initialValues, lowerBounds, ...
+    optimizerOptions);
 finalValues = fmincon(costFunction, initialValues, [], [], ...
     synergyWeightEquations, synergyWeightSums, lowerBounds, upperbounds, ...
     nonlinearConstraintFunction, optimizerOptions);
@@ -96,6 +98,20 @@ elseif inputs.enforce_bilateral_symmetry
     weightsVariables = finalValues(1:inputs.numWeightsPerGroup(1));
     finalValues = [weightsVariables; finalValues];
 end
+end
+
+% fmincon's interior-point algorithm moves every start value that sits on
+% a bound to 0.99 away from it. NNMF weights have many exact zeros, so that
+% replaces the initial guess with a very different start. Values only 0.01
+% inside the bound (IPOPT's default bound push) are kept as they are.
+% (Array of number, Array of number, struct) -> (Array of number)
+function values = moveOffLowerBounds(values, lowerBounds, optimizerOptions)
+if ~strcmpi(optimizerOptions.Algorithm, 'interior-point')
+    return
+end
+onBound = values <= lowerBounds;
+values(onBound) = lowerBounds(onBound) + ...
+    0.01 * max(1, abs(lowerBounds(onBound)));
 end
 
 % Generate constraints for synergy weight vectors and design variable lower
