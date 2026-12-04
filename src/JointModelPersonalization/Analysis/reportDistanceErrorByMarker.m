@@ -6,6 +6,7 @@ import org.opensim.modeling.InverseKinematicsSolver
 import org.opensim.modeling.SimTKArrayCoordinateReference
 import org.opensim.modeling.Storage
 import org.opensim.modeling.ArrayStr
+import org.opensim.modeling.SimTKArrayDouble
 
 markerNames = verifyMarkerNames(markerFileName, markerNames);
 
@@ -16,16 +17,14 @@ markersReference = makeJmpMarkerRef(model, markerFileName, ...
 ikSolver = InverseKinematicsSolver(model, ...
     markersReference, SimTKArrayCoordinateReference());
 ikSolver.setAccuracy(1e-6);
-state = initModelSystem(model);
 if nargin > 4
-    state.setTime(timeRange(1));
+    frameTimes = getMarkerFrameTimes(markersReference, timeRange(1), ...
+        timeRange(2));
 else
-    state.setTime(markersReference.getValidTimeRange().get(0))
+    frameTimes = getMarkerFrameTimes(markersReference);
 end
-frequency = markersReference.getSamplingFrequency();
-markerTable = markersReference.getMarkerTable();
-times = markerTable.getIndependentColumn();
-frameCounter = 0;
+state = initModelSystem(model);
+state.setTime(frameTimes(1));
 ikSolver.assemble(state);
 storage = Storage();
 names = ArrayStr();
@@ -39,20 +38,18 @@ for i=1:length(markerNames)
 end
 storage.setColumnLabels(names);
 
-for i=1:markersReference.getNumFrames() - 1 %start time is set so start with recording error
+numMarkers = ikSolver.getNumMarkersInUse();
+arrayDouble = org.opensim.modeling.SimTKArrayDouble(numMarkers, 0.0);
+for i = 1:numel(frameTimes)
+    state.setTime(frameTimes(i));
     ikSolver.track(state);
-    error = [];
-    for j=0:ikSolver.getNumMarkersInUse()-1
-        error(length(error)+1) = ikSolver.computeCurrentMarkerError(j);
+    ikSolver.computeCurrentMarkerErrors(arrayDouble);
+    numMarkers = ikSolver.getNumMarkersInUse();
+    error = zeros(1, numMarkers);
+    for j = 1:numMarkers
+        error(j) = arrayDouble.at(j - 1);
     end
     addToRowToStorage(state, storage, error)
-    frameCounter = frameCounter + 1;
-    if nargin > 4 && (state.getTime() + 1/frequency > timeRange(2))
-        break
-    end
-    time = times.get(markerTable.getNearestRowIndexForTime( ...
-        state.getTime() + 1/frequency - 0.00001));
-    state.setTime(double(time));
 end
 storage.print(outputSto);
 end
