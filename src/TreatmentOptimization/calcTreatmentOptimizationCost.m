@@ -31,17 +31,34 @@
 function [cost, auxdata] = calcTreatmentOptimizationCost( ...
     costTermCalculations, allowedTypes, values, modeledValues, auxdata)
 cost = [];
+% Checks done once per term and kept on the term (see
+% calcGpopsConstraint), keyed by the allowed types so that continuous and
+% discrete costs never share them
+allowedKey = strjoin(string(allowedTypes), ",");
 for i = 1:length(auxdata.costTerms)
     costTerm = auxdata.costTerms{i};
     if costTerm.isEnabled
-        if isfield(costTermCalculations, costTerm.type) && ...
-                any(ismember(allowedTypes, costTerm.type))
+        if ~isfield(costTerm, 'internalAllowedKey') || ...
+                ~strcmp(costTerm.internalAllowedKey, allowedKey)
+            costTerm.internalAllowedKey = allowedKey;
+            costTerm.internalIsAllowed = ...
+                isfield(costTermCalculations, costTerm.type) && ...
+                any(ismember(allowedTypes, costTerm.type));
+            auxdata.costTerms{i} = costTerm;
+        end
+        if costTerm.internalIsAllowed
             fn = costTermCalculations.(costTerm.type);
-            try
-                [newCost, auxdata.costTerms{i}] = ...
-                    fn(values, modeledValues, auxdata, costTerm);
-            catch
+            if isfield(costTerm, 'internalReturnsTerm') && ...
+                    ~costTerm.internalReturnsTerm
                 newCost = fn(values, modeledValues, auxdata, costTerm);
+            else
+                try
+                    [newCost, auxdata.costTerms{i}] = ...
+                        fn(values, modeledValues, auxdata, costTerm);
+                catch
+                    newCost = fn(values, modeledValues, auxdata, costTerm);
+                    auxdata.costTerms{i}.internalReturnsTerm = false;
+                end
             end
             cost = cat(2, cost, newCost);
 %          else

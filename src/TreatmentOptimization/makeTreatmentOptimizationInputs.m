@@ -34,6 +34,7 @@ end
 %calc collocation point times
 inputs = computeCollocationPointTimes(inputs);
 inputs = splineExperimentalToCollocationPoints(inputs);
+inputs = makeCoordinateRanges(inputs);
 %spline experimental data to collocation point times
 inputs = makeStateDerivatives(inputs, params);
 inputs.contactSurfaces = prepareGroundContactSurfaces( ...
@@ -74,6 +75,8 @@ if any(inputs.controllerTypes(2:3))
         save(fileName, "surrogateMuscles", "surrogateMusclesNumArgs");
         disp("Saved surrogate geometry to " + fileName);
     end
+    inputs.surrogateMonomials = makeSurrogateMonomials( ...
+        inputs.surrogateMuscles, inputs.surrogateMusclesNumArgs);
     updateRunStageGui(app, 'SurrogateModelLabel', 'off');
 end
 end
