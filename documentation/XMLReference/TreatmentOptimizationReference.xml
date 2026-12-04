@@ -34,6 +34,8 @@
 		<joint_acceleration_minimum_range>0</joint_acceleration_minimum_range>
 		<!--*Optional* Default is 0.-->
 		<joint_jerk_minimum_range>0</joint_jerk_minimum_range>
+		<!--*Optional* Default is true. Limits the position bounds of each state coordinate that is clamped in the model to the coordinate's range, so the optimized motion stays inside it. A warning is given when the tracked or initial guess data leave a clamped range.-->
+		<enforce_coordinate_ranges>true</enforce_coordinate_ranges>
 		<!--*Optional* Design Optimization only. Space separated [min max] bounds on the final time design variable.-->
 		<final_time_range></final_time_range>
 		<!--*Optional* Default is false.-->

@@ -53,6 +53,8 @@ minRange = max(inputs.jointPositionsMultiple .* range(stateJointAngles), ...
     inputs.jointPositionsMinRange);
 maxStatePositions = max(stateJointAngles) + minRange;
 minStatePositions = min(stateJointAngles) - minRange;
+[minStatePositions, maxStatePositions] = applyCoordinateRanges(inputs, ...
+    minStatePositions, maxStatePositions);
 minRange = max(inputs.jointVelocitiesMultiple .* ...
     range(stateJointVelocities), inputs.jointVelocitiesMinRange);
 maxStateVelocities = max(stateJointVelocities) + minRange;
@@ -85,6 +87,29 @@ if inputs.useControlDynamicsFilter
     inputs.maxState = [inputs.maxState, maxControl];
     inputs.minState = [inputs.minState, minControl];
 end
+end
+
+% Limits the position bounds to the clamped coordinate ranges found by
+% makeCoordinateRanges.
+function [minPositions, maxPositions] = applyCoordinateRanges(inputs, ...
+    minPositions, maxPositions)
+if ~isfield(inputs, "statesCoordinateRangeMin")
+    return
+end
+clampedMin = max(minPositions, inputs.statesCoordinateRangeMin);
+clampedMax = min(maxPositions, inputs.statesCoordinateRangeMax);
+changed = clampedMin ~= minPositions | clampedMax ~= maxPositions;
+empty = changed & clampedMax <= clampedMin;
+if any(empty)
+    throw(MException("KinematicConstraints:EmptyStateBounds", ...
+        "The tracked positions of " + ...
+        strjoin(string(inputs.statesCoordinateNames(empty)), ", ") + ...
+        " are entirely outside the clamped range in the model, so " + ...
+        "no position is allowed. Check the IK data, or set " + ...
+        "<enforce_coordinate_ranges> to false."))
+end
+minPositions = clampedMin;
+maxPositions = clampedMax;
 end
 
 function inputs = makeControlBounds(inputs)
