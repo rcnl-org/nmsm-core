@@ -109,41 +109,53 @@ surface.model = "footModel_" + surfaceNumber + ".osim";
 taskFootModel.print(surface.model);
 surface.numSpringMarkers = findNumSpringMarkers(surface.model);
 
+% Foot marker and spring marker locations on their bodies, used to
+% calculate their kinematics from the foot model's joint kinematics
+locations = [];
+bodies = [];
+for i = 1:length(markerNamesFields)
+    locations = cat(1, locations, ...
+        Vec3ToArray(taskFootModel.getMarkerSet().get(...
+        surface.markerNames.(convertCharsToStrings( ...
+        markerNamesFields(i)))).get_location()));
+    bodies(end + 1) = taskFootModel.getBodySet().getIndex( ...
+        getMarkerBodyName(taskFootModel, surface.markerNames.( ...
+        convertCharsToStrings(markerNamesFields(i)))));
+end
+surface.footMarkerLocations = locations;
+surface.footMarkerBodies = bodies;
+
+locations = [];
+bodies = [];
+for i = 1:surface.numSpringMarkers
+    locations = cat(1, locations, ...
+        Vec3ToArray(taskFootModel.getMarkerSet().get(...
+        "spring_marker_" + i).get_location()));
+    bodies(end + 1) = taskFootModel.getBodySet().getIndex( ...
+        getMarkerBodyName(taskFootModel, "spring_marker_" + i));
+end
+surface.springMarkerLocations = locations;
+surface.springMarkerBodies = bodies;
+
+% Foot markers then spring markers, one column per point, so that all of
+% them are calculated in one call (see calcGCPPointKinematics)
+surface.pointKinematicsLocations = [surface.footMarkerLocations; ...
+    surface.springMarkerLocations]';
+surface.pointKinematicsBodies = [surface.footMarkerBodies, ...
+    surface.springMarkerBodies];
+
+labels = {};
+for i = 0:taskFootModel.getCoordinateSet().getSize() - 1
+    labels{end + 1} = taskFootModel.getCoordinateSet().get(i) ...
+        .getName().toCharArray()';
+end
+surface.coordinateLabels = labels;
+
 if isequal(mexext, 'mexw64')
-    locations = [];
-    bodies = [];
-    for i = 1:length(markerNamesFields)
-        locations = cat(1, locations, ...
-            Vec3ToArray(taskFootModel.getMarkerSet().get(...
-            surface.markerNames.(convertCharsToStrings( ...
-            markerNamesFields(i)))).get_location()));
-        bodies(end + 1) = taskFootModel.getBodySet().getIndex( ...
-            getMarkerBodyName(taskFootModel, surface.markerNames.( ...
-            convertCharsToStrings(markerNamesFields(i)))));
-    end
-    surface.footMarkerLocations = locations;
-    surface.footMarkerBodies = bodies;
-
-    locations = [];
-    bodies = [];
-    for i = 1:surface.numSpringMarkers
-        locations = cat(1, locations, ...
-            Vec3ToArray(taskFootModel.getMarkerSet().get(...
-            "spring_marker_" + i).get_location()));
-        bodies(end + 1) = taskFootModel.getBodySet().getIndex( ...
-            getMarkerBodyName(taskFootModel, "spring_marker_" + i));
-    end
-    surface.springMarkerLocations = locations;
-    surface.springMarkerBodies = bodies;
-
-    labels = {};
-    for i = 0:taskFootModel.getCoordinateSet().getSize() - 1
-        labels{end + 1} = taskFootModel.getCoordinateSet().get(i) ...
-            .getName().toCharArray()';
-    end
-    surface.coordinateLabels = labels;
-
     copyMexFunction(surfaceNumber);
+    surface.pointKinematicsMex = "pointKinematics" + surfaceNumber;
+else
+    surface.pointKinematicsMex = "";
 end
 
 surface.experimentalMarkerPositions = markerPositions;
@@ -222,19 +234,11 @@ end
 % model can be stored in a unique function as a static variable and models
 % do not need to be reloaded.
 function copyMexFunction(foot)
-path = mfilename("fullpath");
-[pathParts, splits] = strsplit(path, {'\', '/'});
-indices = find(cellfun(@(x) contains(x, 'nmsm-core'), pathParts));
-index = indices(end);
-mexPath = cell(1, 2 * index - 1);
-for i = 1 : index
-    mexPath{2 * i - 1} = pathParts{i};
-    if 2 * i < length(mexPath)
-        mexPath{2 * i} = splits{i};
-    end
-end
-mexPath = strjoin(mexPath, '');
-mexPath = fullfile(mexPath, 'src', 'core', 'mex');
+% This file is in src/GroundContactPersonalization, and the MEX functions
+% are in src/core/mex. (Finding the folder named nmsm-core instead picked
+% the wrong copy for a checkout inside another one, such as a worktree.)
+mexPath = fullfile(fileparts(fileparts(mfilename("fullpath"))), ...
+    'core', 'mex');
 version = getOpenSimVersion();
 if version >= 40501
     mexPath = fullfile(mexPath, 'pointKinematicsMexWindows40501.mexw64');

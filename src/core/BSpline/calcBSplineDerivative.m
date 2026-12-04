@@ -35,7 +35,7 @@ end
 
 numPts = length(time);
 interval = time(2)-time(1);
-[N, Np, ~] = BSplineMatrices(degree,numNodes,numPts,interval);
+[N, Np] = getBSplineMatrices(degree, numNodes, numPts, interval);
 
 newData = data;
 if length(time)==size(newData, 2)
@@ -49,4 +49,30 @@ if size(data, 1)~=size(derivative, 1)
 derivative = derivative';
 end
 
+end
+
+% BSplineMatrices builds its matrices one element at a time, and optimizer
+% cost functions call this function with the same arguments at every
+% evaluation, so recently used matrices are kept.
+function [N, Np] = getBSplineMatrices(degree, numNodes, numPts, interval)
+persistent keys savedN savedNp
+key = [degree, numNodes, numPts, interval];
+if ~isempty(keys)
+    index = find(all(keys == key, 2), 1);
+    if ~isempty(index)
+        N = savedN{index};
+        Np = savedNp{index};
+        return
+    end
+end
+[N, Np, ~] = BSplineMatrices(degree, numNodes, numPts, interval);
+maxSaved = 16;
+if size(keys, 1) >= maxSaved
+    keys(1, :) = [];
+    savedN(1) = [];
+    savedNp(1) = [];
+end
+keys(end + 1, :) = key;
+savedN{end + 1} = N;
+savedNp{end + 1} = Np;
 end

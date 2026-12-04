@@ -1,9 +1,8 @@
 % This function is part of the NMSM Pipeline, see file for full license.
 %
-% This function steps through each modeledJointKinematics position and
-% calculates the necessary values based on the true values in the
-% isCalculated boolean array, determined using included costs in the
-% current stage. 
+% This function calculates the modeled values for every frame of
+% modeledJointPositions based on the true values in the isCalculated
+% boolean array, determined using included costs in the current stage.
 %
 % isCalculated indices (in order);
 %   - Marker positions and velocities
@@ -13,6 +12,14 @@
 %
 % Saving and plotting pass calculateAllValues = true to calculate every
 % value regardless of the task's cost terms.
+%
+% Foot marker and spring marker kinematics come from one call for all
+% frames (calcGCPPointKinematics), and the spring model is evaluated for
+% all frames and springs at once. The spring model formulas and the order
+% of their operations and sums are those of
+% calcModeledVerticalGroundReactionForce,
+% calcModeledHorizontalGroundReactionForces, and
+% calcModeledGroundReactionMoments, which evaluate one frame at a time.
 %
 % (struct, struct, Array of double, Array of double, struct, struct,
 % double, struct, logical) -> (struct)
@@ -43,11 +50,7 @@
 function modeledValues = calcGCPModeledValues(inputs, values, ...
     modeledJointPositions, modeledJointVelocities, params, task, foot, ...
     models, calculateAllValues)
-model = models.("model_" + foot);
-if ~isequal(mexext, 'mexw64')
-    state = model.initSystem();
-end
-markerNamesFields = fieldnames(inputs.surfaces{foot}.markerNames);
+surface = inputs.surfaces{foot};
 % If a design variable is not included, its static value from the inputs
 % struct is temporarily placed in values so it can be used to calculate
 % modeled values.
@@ -66,224 +69,153 @@ end
 if ~params.tasks{task}.designVariables(5)
     values.restingSpringLength = inputs.restingSpringLength;
 end
-for i=1:length(markerNamesFields)
-    modeledValues.markerPositions.(markerNamesFields{i}) = ...
-        zeros(3, size(modeledJointPositions, 2));
-    modeledValues.markerVelocities.(markerNamesFields{i}) = ...
-        zeros(3, size(modeledJointPositions, 2));
-end
-modeledValues.verticalGrf = zeros(1, size(modeledJointPositions, 2));
 
 % Determine which modeled values to calculate based on included cost terms.
-includedCostTypes = [];
+includedCostTypes = strings(1, 0);
 for term = 1:length(params.tasks{task}.costTerms)
     if params.tasks{task}.costTerms{term}.isEnabled
-        includedCostTypes = [includedCostTypes convertCharsToStrings( ...
-            params.tasks{task}.costTerms{term}.type)];
+        includedCostTypes(end + 1) = convertCharsToStrings( ...
+            params.tasks{task}.costTerms{term}.type); %#ok<AGROW>
     end
 end
 isCalculated = ones(4, 1);
-if isempty(intersect(includedCostTypes, ["ground_reaction_moment", ...
-        "ground_reaction_moment_slope"]))
+if ~any(includedCostTypes == "ground_reaction_moment" | ...
+        includedCostTypes == "ground_reaction_moment_slope")
     isCalculated(4) = false;
-    if isempty(intersect(includedCostTypes, ["horizontal_grf", ...
-            "horizontal_grf_slope"]))
+    if ~any(includedCostTypes == "horizontal_grf" | ...
+            includedCostTypes == "horizontal_grf_slope")
         isCalculated(3) = false;
     end
 end
 if nargin > 8 && calculateAllValues
     isCalculated = ones(4, 1);
 end
-if ~isempty(intersect(includedCostTypes, "neighbor_spring_constant"))
-    modeledValues.gaussianWeights = zeros(size( ...
-        modeledJointPositions, 2), length(inputs.springConstants), ...
-        length(inputs.springConstants));
+calculateNeighborWeights = any(includedCostTypes == ...
+    "neighbor_spring_constant");
+
+% Foot marker and spring marker positions and velocities
+kinematics = calcGCPPointKinematics(surface, models.("model_" + foot), ...
+    modeledJointPositions, modeledJointVelocities);
+modeledValues.markerPositions = kinematics.markerPositions;
+modeledValues.markerVelocities = kinematics.markerVelocities;
+numFrames = size(modeledJointPositions, 2);
+numSprings = size(kinematics.springPositions, 3);
+springXPosition = reshape(kinematics.springPositions(:, 1, :), ...
+    numFrames, numSprings);
+springHeight = reshape(kinematics.springPositions(:, 2, :), ...
+    numFrames, numSprings);
+springZPosition = reshape(kinematics.springPositions(:, 3, :), ...
+    numFrames, numSprings);
+
+% Vertical ground reaction force. Rows of spring forces are frames and
+% columns are springs.
+verticalSpringForces = calcVerticalSpringForces(values.springConstants, ...
+    values.dampingFactor, values.restingSpringLength, springHeight, ...
+    reshape(kinematics.springVelocities(:, 2, :), numFrames, numSprings));
+modeledValues.verticalGrf = sum(verticalSpringForces, 2)';
+
+% Horizontal ground reaction force
+if isCalculated(3) || isCalculated(4)
+    [anteriorSpringForces, lateralSpringForces] = ...
+        calcHorizontalSpringForces(values, surface.beltSpeed, ...
+        inputs.latchingVelocity, verticalSpringForces, ...
+        reshape(kinematics.springVelocities(:, 1, :), numFrames, ...
+        numSprings), ...
+        reshape(kinematics.springVelocities(:, 3, :), numFrames, ...
+        numSprings));
+    modeledValues.anteriorGrf = sum(anteriorSpringForces, 2)';
+    modeledValues.lateralGrf = sum(lateralSpringForces, 2)';
 end
-% Calculate modeled values
-if isCalculated(1) && isequal(mexext, 'mexw64')
-    [modeledValues.markerPositions, modeledValues.markerVelocities] = ...
-        findModeledMarkerCoordinatesMex(inputs.surfaces{foot}, ...
-        modeledJointPositions, modeledJointVelocities, ...
-        inputs.osimVersion, foot);
+
+% Ground reaction moments about the modeled midfoot superior marker
+% projected onto the floor. For calculating moments, we assume rigid
+% bodies do not intersect. Each spring's moment is
+% cross([xOffset, 0, zOffset], [Fx, Fy, Fz]).
+if isCalculated(4)
+    midfootSuperiorPosition = modeledValues.markerPositions.midfootSuperior;
+    xOffset = springXPosition - midfootSuperiorPosition(1, :)';
+    zOffset = springZPosition - midfootSuperiorPosition(3, :)';
+    modeledValues.xGrfMoment = sum(-zOffset .* verticalSpringForces, 2)';
+    modeledValues.yGrfMoment = sum(zOffset .* anteriorSpringForces - ...
+        xOffset .* lateralSpringForces, 2)';
+    modeledValues.zGrfMoment = sum(xOffset .* verticalSpringForces, 2)';
 end
-if isCalculated(2) && isequal(mexext, 'mexw64')
-    [springPositions, springVelocities] = ...
-        findModeledSpringMarkerCoordinatesMex(inputs.surfaces{foot}, ...
-        modeledJointPositions, modeledJointVelocities, ...
-        inputs.osimVersion, foot);
-end
-for i=1:size(modeledJointPositions, 2)
-    if ~isequal(mexext, 'mexw64')
-        [model, state] = updateModelPositionAndVelocity(model, state, ...
-            modeledJointPositions(:, i), ...
-            modeledJointVelocities(:, i), inputs.surfaces{foot});
-    end
-    % Foot marker positions and velocities
-    if isCalculated(1) && ~isequal(mexext, 'mexw64')
-        [modeledValues.markerPositions, ...
-            modeledValues.markerVelocities] ...
-            = findModeledMarkerCoordinates(model, state, ...
-            modeledValues.markerPositions, ...
-            inputs.surfaces{foot}.markerNames, i);
-    end
-    % Vertical ground reaction force
-    if isCalculated(2)
-        markerKinematics.height = zeros(size(values.springConstants));
-        markerKinematics.yVelocity = zeros(size(values.springConstants));
-        springForces = zeros(3, length(values.springConstants));
-        % Get position and velocity for each spring marker
-        for j = 1:length(values.springConstants)
-            if isequal(mexext, 'mexw64')
-                markerKinematics.height(j) = springPositions(i, 2, j);
-                markerKinematics.yVelocity(j) = springVelocities(i, 2, j);
-            else
-                modelMarkerPosition = model.getMarkerSet().get(...
-                    "spring_marker_" + num2str(j)).getLocationInGround(state);
-                modelMarkerVelocity = model.getMarkerSet().get(...
-                    "spring_marker_" + num2str(j)).getVelocityInGround(state);
-                modelMarkerPositions(j) = modelMarkerPosition;
-                modelMarkerVelocities(j) = modelMarkerVelocity;
-                markerKinematics.height(j) = modelMarkerPositions(j).get(1);
-                markerKinematics.yVelocity(j) = modelMarkerVelocities(j) ...
-                    .get(1);
-            end
-        end
-        [modeledValues.verticalGrf(i), springForces] = ...
-            calcModeledVerticalGroundReactionForce(...
-            values.springConstants, values.dampingFactor, ...
-            values.restingSpringLength, markerKinematics, springForces);
-    end
-    % Horizontal ground reaction force
-    if isCalculated(3)
-        markerKinematics.xVelocity = zeros(size(values.springConstants));
-        markerKinematics.zVelocity = zeros(size(values.springConstants));
-        for j = 1:length(values.springConstants)
-            if isequal(mexext, 'mexw64')
-                markerKinematics.xVelocity(j) = springVelocities(i, 1, j);
-                markerKinematics.zVelocity(j) = springVelocities(i, 3, j);
-            else
-                markerKinematics.xVelocity(j) = modelMarkerVelocities(j) ...
-                    .get(0);
-                markerKinematics.zVelocity(j) = modelMarkerVelocities(j) ...
-                    .get(2);
-            end
-        end
-        [modeledValues.anteriorGrf(i), ...
-            modeledValues.lateralGrf(i), springForces] = ...
-            calcModeledHorizontalGroundReactionForces(values, ...
-            inputs.surfaces{foot}.beltSpeed, inputs.latchingVelocity, ...
-            markerKinematics, springForces);
-    end
-    % Spring horizontal positions, used by the ground reaction moments and
-    % the neighbor spring constant cost
-    if isCalculated(4) || ~isempty(intersect(includedCostTypes, ...
-            "neighbor_spring_constant"))
-        markerKinematics.xPosition = zeros(size(values.springConstants));
-        markerKinematics.zPosition = zeros(size(values.springConstants));
-        for j = 1:length(values.springConstants)
-            if isequal(mexext, 'mexw64')
-                markerKinematics.xPosition(j) = springPositions(i, 1, j);
-                markerKinematics.zPosition(j) = springPositions(i, 3, j);
-            else
-                markerKinematics.xPosition(j) = modelMarkerPositions(j).get(0);
-                markerKinematics.zPosition(j) = modelMarkerPositions(j).get(2);
-            end
-        end
-    end
-    % Ground reaction moments
-    if isCalculated(4)
-        if isequal(mexext, 'mexw64')
-            inputs.surfaces{foot}.midfootSuperiorPosition(:, i) = ...
-                modeledValues.markerPositions.midfootSuperior(:, i);
-        else
-            inputs.surfaces{foot}.midfootSuperiorPosition(:, i) = ...
-                model.getMarkerSet().get(...
-                inputs.surfaces{foot}.markerNames.midfootSuperior ...
-                ).getLocationInGround(state).getAsMat()';
-        end
-        [modeledValues.xGrfMoment(i), modeledValues.yGrfMoment(i), ...
-            modeledValues.zGrfMoment(i)] = ...
-            calcModeledGroundReactionMoments(values, ...
-            inputs.surfaces{foot}, markerKinematics, springForces, i);
-    end
-    % Calculate marker- and time-specific Gaussian weights for stiffness
-    % deviation from neighbors cost. 
-    if ~isempty(intersect(includedCostTypes, "neighbor_spring_constant"))
-        for j = 1:length(inputs.springConstants)
-            for k = j:length(inputs.springConstants)
-                if j ~= k
-                    gaussianWeight = calcGaussianWeight( ...
-                        markerKinematics.xPosition(j) - ...
-                        markerKinematics.xPosition(k), ...
-                        markerKinematics.height(j) - ...
-                        markerKinematics.height(k), ...
-                        markerKinematics.zPosition(j) - ...
-                        markerKinematics.zPosition(k), ...
-                        params.tasks{task}.neighborStandardDeviation);
-                    modeledValues.gaussianWeights(i, j, k) = ...
-                        gaussianWeight;
-                    modeledValues.gaussianWeights(i, k, j) = ...
-                        gaussianWeight;
-                end
-            end
-        end
-    end
+
+% Calculate marker- and time-specific Gaussian weights for stiffness
+% deviation from neighbors cost.
+if calculateNeighborWeights
+    modeledValues.gaussianWeights = calcGaussianWeights( ...
+        springXPosition, springHeight, springZPosition, ...
+        params.tasks{task}.neighborStandardDeviation);
 end
 end
 
-% Updates model at each time point
-function [model, state] = updateModelPositionAndVelocity(model, state, ...
-    jointPositions, jointVelocities, foot)
-for j=1:size(jointPositions, 1)
-    model.getCoordinateSet().get(j-1).setValue(state, ...
-        jointPositions(j));
-    model.getCoordinateSet().get(j-1).setSpeedValue(state, ...
-        jointVelocities(j));
-end
-model.assemble(state)
-model.realizeVelocity(state)
-end
-
-% Calculates a 3D Gaussian weight
-function gaussianWeight = calcGaussianWeight(xDistance, yDistance, ...
-    zDistance, standardDeviation)
-gaussianWeight = exp(-1 / (2 * standardDeviation ^ 2) * ...
-    ((xDistance)^2 + (yDistance)^2 + (zDistance)^2));
-end
-
-% Use MEX to calculate foot marker kinematics
-function [markerPositions, markerVelocities] = ...
-        findModeledMarkerCoordinatesMex(surface, ...
-        jointAngles, jointVelocities, ...
-        version, foot)
-funcCall = sprintf(['pointKinematics%i(surface.time'', jointAngles'', ' ...
-    'jointVelocities'', surface.footMarkerLocations'', ' ...
-    'surface.footMarkerBodies, surface.coordinateLabels)'], foot);
-try
-    [~, pointPositions, pointVelocities] = evalc(funcCall);
-catch
-    loadModelCall = sprintf('pointKinematics%i(''footModel_%i.osim'');', ...
-        foot, foot);
-    evalc(loadModelCall);
-    [~, pointPositions, pointVelocities] = evalc(funcCall);
+% The freglyVerticalGrf model closely approximates a linear spring during
+% contact while allowing a small force with a small slope to exist for
+% spring markers out of contact. See
+% calcModeledVerticalGroundReactionForce for the model and its smooth
+% height limit.
+function springForces = calcVerticalSpringForces(springConstants, ...
+    dampingFactor, springRestingLength, height, verticalVelocity)
+% Small out-of-contact stiffness to improve gradient
+klow = 1e-1;
+% Horizontal offset of slope transition region
+h = 1e-3;
+% Curvature of transition between linear regions
+c = 1e-3;
+% Height where out-of-contact force becomes zero
+ymax = 1e-2;
+springConstants = reshape(springConstants, 1, []);
+v = (springConstants + klow) ./ (springConstants - klow);
+s = (springConstants - klow) ./ 2;
+constant = -s .* (v .* ymax - c .* log(cosh((ymax + h) ./ c)));
+height = height - springRestingLength;
+height = 0.7*tanh((1/0.7)*height);
+freglyVerticalGrf = -s .* (v .* height - c .* ...
+    log(cosh((height + h) ./ c))) - constant;
+springForces = freglyVerticalGrf .* (1 - dampingFactor * ...
+    verticalVelocity);
 end
 
-markerNamesFields = fieldnames(surface.markerNames);
-for i = 1:length(markerNamesFields)
-    markerPositions.(markerNamesFields{i}) = ...
-        squeeze(pointPositions(:, :, i))';
-    markerVelocities.(markerNamesFields{i}) = ...
-        squeeze(pointVelocities(:, :, i))';
-end
+% Friction forces oppose the spring marker velocity relative to the belt.
+% See calcModeledHorizontalGroundReactionForces.
+function [anteriorForces, lateralForces] = calcHorizontalSpringForces( ...
+    values, beltSpeed, latchVelocity, verticalForces, xVelocity, ...
+    zVelocity)
+slipOffset = 1e-4;
+% Add belt speed to account for treadmill motion (0 for stationary force
+% plates).
+xVelocity = xVelocity + beltSpeed;
+slipVelocity = (xVelocity .^ 2 + zVelocity .^ 2) .^ 0.5;
+slipVelocity(slipVelocity < 1e-10) = 0;
+horizontalGrfMagnitude = verticalForces .* ( ...
+    values.dynamicFrictionCoefficient * ...
+    tanh(slipVelocity / latchVelocity) + ...
+    values.viscousFrictionCoefficient * slipVelocity);
+% Slip offset prevents division by zero at any time point.
+anteriorForces = -xVelocity ./ (slipVelocity + slipOffset) .* ...
+    horizontalGrfMagnitude;
+lateralForces = -zVelocity ./ (slipVelocity + slipOffset) .* ...
+    horizontalGrfMagnitude;
 end
 
-% Use MEX to calculate spring marker kinematics
-function [markerPositions, markerVelocities] = ...
-        findModeledSpringMarkerCoordinatesMex(surface, ...
-        jointAngles, jointVelocities, ...
-        version, foot)
-funcCall = sprintf(['pointKinematics%i(surface.time'', jointAngles'', ' ...
-    'jointVelocities'', surface.springMarkerLocations'', ' ...
-    'surface.springMarkerBodies, surface.coordinateLabels)'], foot);
-[~, markerPositions, markerVelocities] = evalc(funcCall);
+% Calculates a 3D Gaussian weight between each pair of springs at each
+% frame. Weights are frames x springs x springs, symmetric in the last two
+% dimensions, and zero between a spring and itself.
+function weights = calcGaussianWeights(xPosition, height, zPosition, ...
+    standardDeviation)
+[numFrames, numSprings] = size(xPosition);
+[first, second] = find(triu(true(numSprings), 1));
+first = first';
+second = second';
+pairWeights = exp(-1 / (2 * standardDeviation ^ 2) * ...
+    ((xPosition(:, first) - xPosition(:, second)) .^ 2 + ...
+    (height(:, first) - height(:, second)) .^ 2 + ...
+    (zPosition(:, first) - zPosition(:, second)) .^ 2));
+frames = (1:numFrames)';
+weights = zeros(numFrames, numSprings, numSprings);
+weights(frames + numFrames * (first - 1) + ...
+    numFrames * numSprings * (second - 1)) = pairWeights;
+weights(frames + numFrames * (second - 1) + ...
+    numFrames * numSprings * (first - 1)) = pairWeights;
 end
