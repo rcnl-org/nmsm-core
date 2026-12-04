@@ -237,9 +237,10 @@ for i = 1:inputs.numTrials
 
     [~, reorderIndex] = ismember(expectedColumns, columnNames);
     trialCommands = data(:, reorderIndex);
-    rowStart = (i - 1) * inputs.numPoints + 1;
-    rowEnd = i * inputs.numPoints;
-    commandsInitStack(rowStart:rowEnd, :) = trialCommands;
+    % The stack interleaves the trials (row = trial + numTrials *
+    % (point - 1)), as stackMtpActivations builds it and
+    % commandsPointsToNodes reads it
+    commandsInitStack(i:inputs.numTrials:end, :) = trialCommands;
 end
 end
 

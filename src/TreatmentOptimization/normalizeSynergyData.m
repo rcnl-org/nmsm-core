@@ -38,8 +38,7 @@ if inputs.controllerTypes(2)
                     inputs.synergyNormalizationValue;
                 inputs.synergyWeights(i, :) = ...
                     inputs.synergyWeights(i, :) / total;
-                inputs.initialSynergyControls(:, i) = ...
-                    inputs.initialSynergyControls(:, i) * total;
+                inputs = scaleSynergyControls(inputs, i, total);
             end
         case "magnitude"
             for i = 1:size(inputs.synergyWeights, 1)
@@ -47,8 +46,7 @@ if inputs.controllerTypes(2)
                     inputs.synergyNormalizationValue;
                 inputs.synergyWeights(i, :) = ...
                     inputs.synergyWeights(i, :) / total;
-                inputs.initialSynergyControls(:, i) = ...
-                    inputs.initialSynergyControls(:, i) * total;
+                inputs = scaleSynergyControls(inputs, i, total);
             end
         case "none"
         otherwise
@@ -56,6 +54,18 @@ if inputs.controllerTypes(2)
                 "'none' are supported synergy normalization methods."))
     end
     inputs.initialSynergyWeights = inputs.synergyWeights;
+end
+end
+
+% With the control dynamics filter, the synergy control derivatives hold
+% the filter input u (tau * dc/dt = u - c), which has the same scale as
+% the commands c, so it is scaled with them.
+function inputs = scaleSynergyControls(inputs, index, total)
+inputs.initialSynergyControls(:, index) = ...
+    inputs.initialSynergyControls(:, index) * total;
+if isfield(inputs, "initialSynergyControlDerivatives")
+    inputs.initialSynergyControlDerivatives(:, index) = ...
+        inputs.initialSynergyControlDerivatives(:, index) * total;
 end
 end
 

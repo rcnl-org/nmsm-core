@@ -41,8 +41,16 @@ end
 function values = normalizeSynergySolution(values, inputs)
 values.controllerTypes = inputs.controllerTypes;
 values.initialSynergyControls = values.controlSynergyActivations;
+if isfield(values, "controlSynergyActivationDerivatives")
+    values.initialSynergyControlDerivatives = ...
+        values.controlSynergyActivationDerivatives;
+end
 values.synergyNormalizationMethod = inputs.synergyNormalizationMethod;
 values.synergyNormalizationValue = inputs.synergyNormalizationValue;
 values = normalizeSynergyData(values);
 values.controlSynergyActivations = values.initialSynergyControls;
+if isfield(values, "controlSynergyActivationDerivatives")
+    values.controlSynergyActivationDerivatives = ...
+        values.initialSynergyControlDerivatives;
+end
 end

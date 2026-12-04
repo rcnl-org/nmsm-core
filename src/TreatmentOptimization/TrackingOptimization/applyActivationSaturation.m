@@ -34,12 +34,18 @@ function muscleActivations = applyActivationSaturation( ...
 %     (1 + exp(cornerCoefficient .* (muscleActivations - 1)))) .* ...
 %     (1 ./ cornerCoefficient);
 
-% Revised version allows for higher corner coefficients without reaching
-% infinity
-numPower = cornerCoefficient .* (muscleActivations);
-denomPower = cornerCoefficient .* (muscleActivations - 1);
-muscleActivations = (log(exp(0.5 * numPower) + exp(-0.5 * numPower)) + ...
-    log(exp(0.5 * numPower)) - log(exp(0.5 * denomPower) + ...
-    exp(-0.5 * denomPower)) - log(exp(0.5 * denomPower))) .* ...
-    (1 ./ cornerCoefficient);
+% This is a difference of softplus functions, softplus(x) = log(1 + exp(x)):
+% (softplus(k * a) - softplus(k * (a - 1))) / k
+% softplus is evaluated as max(x, 0) + log(1 + exp(-abs(x))), the same
+% function written so exp never gets a positive argument. It cannot
+% overflow to Inf (or give Inf - Inf = NaN) for any activation or corner
+% coefficient, which the earlier exp(0.5 * k * a) form did for |a| above
+% about 1420 / k.
+muscleActivations = (stableSoftplus( ...
+    cornerCoefficient .* muscleActivations) - stableSoftplus( ...
+    cornerCoefficient .* (muscleActivations - 1))) ./ cornerCoefficient;
+end
+
+function y = stableSoftplus(x)
+y = max(x, 0) + log(1 + exp(-abs(x)));
 end
