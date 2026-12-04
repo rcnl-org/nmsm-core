@@ -93,9 +93,24 @@ end
 calculateNeighborWeights = any(includedCostTypes == ...
     "neighbor_spring_constant");
 
-% Foot marker and spring marker positions and velocities
-kinematics = calcGCPPointKinematics(surface, models.("model_" + foot), ...
-    modeledJointPositions, modeledJointVelocities);
+% Foot marker and spring marker positions and velocities, and the
+% neighbor spring weights, depend only on the joint kinematics. The last
+% ones calculated for each foot are kept, so finite differences of design
+% variables other than the kinematics reuse them.
+persistent saved
+key = {modeledJointPositions, modeledJointVelocities, surface.model, ...
+    surface.pointKinematicsMex, surface.pointKinematicsLocations, ...
+    surface.pointKinematicsBodies};
+if numel(saved) < foot || isempty(saved{foot}) || ...
+        ~isequal(saved{foot}.key, key)
+    saved{foot}.key = key;
+    saved{foot}.kinematics = calcGCPPointKinematics(surface, ...
+        models.("model_" + foot), modeledJointPositions, ...
+        modeledJointVelocities);
+    saved{foot}.gaussianWeights = [];
+    saved{foot}.neighborStandardDeviation = [];
+end
+kinematics = saved{foot}.kinematics;
 modeledValues.markerPositions = kinematics.markerPositions;
 modeledValues.markerVelocities = kinematics.markerVelocities;
 numFrames = size(modeledJointPositions, 2);
@@ -144,9 +159,14 @@ end
 % Calculate marker- and time-specific Gaussian weights for stiffness
 % deviation from neighbors cost.
 if calculateNeighborWeights
-    modeledValues.gaussianWeights = calcGaussianWeights( ...
-        springXPosition, springHeight, springZPosition, ...
-        params.tasks{task}.neighborStandardDeviation);
+    standardDeviation = params.tasks{task}.neighborStandardDeviation;
+    if ~isequal(saved{foot}.neighborStandardDeviation, standardDeviation)
+        saved{foot}.gaussianWeights = calcGaussianWeights( ...
+            springXPosition, springHeight, springZPosition, ...
+            standardDeviation);
+        saved{foot}.neighborStandardDeviation = standardDeviation;
+    end
+    modeledValues.gaussianWeights = saved{foot}.gaussianWeights;
 end
 end
 
@@ -205,17 +225,15 @@ end
 function weights = calcGaussianWeights(xPosition, height, zPosition, ...
     standardDeviation)
 [numFrames, numSprings] = size(xPosition);
-[first, second] = find(triu(true(numSprings), 1));
-first = first';
-second = second';
-pairWeights = exp(-1 / (2 * standardDeviation ^ 2) * ...
-    ((xPosition(:, first) - xPosition(:, second)) .^ 2 + ...
-    (height(:, first) - height(:, second)) .^ 2 + ...
-    (zPosition(:, first) - zPosition(:, second)) .^ 2));
-frames = (1:numFrames)';
 weights = zeros(numFrames, numSprings, numSprings);
-weights(frames + numFrames * (first - 1) + ...
-    numFrames * numSprings * (second - 1)) = pairWeights;
-weights(frames + numFrames * (second - 1) + ...
-    numFrames * numSprings * (first - 1)) = pairWeights;
+% Each pair of springs j < k is calculated once, from spring j's position
+% minus spring k's, and copied to (k, j).
+for k = 2:numSprings
+    j = 1:k - 1;
+    weights(:, j, k) = exp(-1 / (2 * standardDeviation ^ 2) * ...
+        ((xPosition(:, j) - xPosition(:, k)) .^ 2 + ...
+        (height(:, j) - height(:, k)) .^ 2 + ...
+        (zPosition(:, j) - zPosition(:, k)) .^ 2));
+    weights(:, k, j) = weights(:, j, k);
+end
 end
