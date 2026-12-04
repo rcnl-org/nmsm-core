@@ -475,14 +475,14 @@
 				<max_error></max_error>
 				<min_error></min_error>
 			</RCNLConstraintTerm>
-			<!--Required when use_shadow_feet is true, and only allowed then. The three ground joint translations (meters) of each shadow foot must match the position of the model's hindfoot within max_error and min_error.-->
+			<!--Required with shadow_foot_orientation when use_shadow_feet is true unless shadow_foot_marker_position is enabled, and only allowed when use_shadow_feet is true. The three ground joint translations (meters) of each shadow foot must match the position of the model's hindfoot within max_error and min_error.-->
 			<RCNLConstraintTerm name="shadow_foot_position">
 				<is_enabled>true</is_enabled>
 				<type>shadow_foot_position</type>
 				<max_error></max_error>
 				<min_error></min_error>
 			</RCNLConstraintTerm>
-			<!--Required when use_shadow_feet is true, and only allowed then. The three ground joint rotations and the toe angle (radians) of each shadow foot must match the orientation of the model's hindfoot and its toe angle within max_error and min_error.-->
+			<!--Required with shadow_foot_position when use_shadow_feet is true unless shadow_foot_marker_position is enabled, and only allowed when use_shadow_feet is true. The three ground joint rotations and the toe angle (radians) of each shadow foot must match the orientation of the model's hindfoot and its toe angle within max_error and min_error.-->
 			<RCNLConstraintTerm name="shadow_foot_orientation">
 				<is_enabled>true</is_enabled>
 				<type>shadow_foot_orientation</type>
@@ -500,6 +500,20 @@
 			<RCNLConstraintTerm name="shadow_foot_angular_velocity">
 				<is_enabled>true</is_enabled>
 				<type>shadow_foot_angular_velocity</type>
+				<max_error></max_error>
+				<min_error></min_error>
+			</RCNLConstraintTerm>
+			<!--Alternative to shadow_foot_position and shadow_foot_orientation, only allowed when use_shadow_feet is true. The heel, midfoot superior, and lateral markers of each contact surface (all on the hindfoot body, not on one line) on the shadow hindfoot must match the same markers on the model's hindfoot along each lab axis (meters) within max_error and min_error, which fixes the shadow hindfoot. Each shadow toe angle is coupled to the model's toe angle, so enforce_coordinate_couplers must be true.-->
+			<RCNLConstraintTerm name="shadow_foot_marker_position">
+				<is_enabled>true</is_enabled>
+				<type>shadow_foot_marker_position</type>
+				<max_error></max_error>
+				<min_error></min_error>
+			</RCNLConstraintTerm>
+			<!--Optional, only allowed when use_shadow_feet is true. The velocities (meters per second) of the heel, midfoot superior, and lateral markers on each shadow hindfoot must match those on the model's hindfoot along each lab axis within max_error and min_error.-->
+			<RCNLConstraintTerm name="shadow_foot_marker_velocity">
+				<is_enabled>true</is_enabled>
+				<type>shadow_foot_marker_velocity</type>
 				<max_error></max_error>
 				<min_error></min_error>
 			</RCNLConstraintTerm>

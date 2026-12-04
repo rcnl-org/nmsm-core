@@ -134,14 +134,16 @@ inputs.useShadowFeet = getBooleanLogicFromField( ...
     getFieldByNameOrAlternate(tree, 'use_shadow_feet', false));
 end
 
-% Shadow feet need contact surfaces. The shadow_foot_position and
-% shadow_foot_orientation path constraints are what keep the shadow feet
-% in the pose of the model's feet, so shadow feet require both. The
-% velocity terms are optional. Every shadow foot term requires shadow
-% feet.
+% Shadow feet need contact surfaces. Either the shadow_foot_position and
+% shadow_foot_orientation path constraints, or the
+% shadow_foot_marker_position path constraint (with the shadow toe angle
+% coupled to the model's), keep the shadow feet in the pose of the model's
+% feet, so shadow feet require one of the two. The velocity terms are
+% optional. Every shadow foot term requires shadow feet.
 function verifyShadowFeetSettings(inputs)
 shadowFootTypes = ["shadow_foot_position", "shadow_foot_orientation", ...
-    "shadow_foot_velocity", "shadow_foot_angular_velocity"];
+    "shadow_foot_velocity", "shadow_foot_angular_velocity", ...
+    "shadow_foot_marker_position", "shadow_foot_marker_velocity"];
 requiredTypes = shadowFootTypes(1 : 2);
 enabledTypes = string(cellfun(@(term) term.type, inputs.path( ...
     cellfun(@(term) logical(term.isEnabled), inputs.path)), ...
@@ -153,10 +155,13 @@ if inputs.useShadowFeet
             "surfaces in the <input_osimx_file>."))
     end
     missing = requiredTypes(~ismember(requiredTypes, enabledTypes));
-    if ~isempty(missing)
+    if ~isempty(missing) && ...
+            ~ismember("shadow_foot_marker_position", enabledTypes)
         throw(MException('', "<use_shadow_feet> requires enabled " + ...
             "shadow_foot_position and shadow_foot_orientation path " + ...
-            "constraint terms. Missing: " + strjoin(missing, ", ")))
+            "constraint terms, or an enabled " + ...
+            "shadow_foot_marker_position path constraint term. " + ...
+            "Missing: " + strjoin(missing, ", ")))
     end
 else
     used = shadowFootTypes(ismember(shadowFootTypes, enabledTypes));

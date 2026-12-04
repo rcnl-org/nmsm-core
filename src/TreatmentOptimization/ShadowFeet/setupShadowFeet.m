@@ -2,14 +2,19 @@
 %
 % This function prepares Treatment Optimization to use shadow feet when
 % <use_shadow_feet> is true. It:
-%   1) adds a shadow foot for each contact surface to the model,
+%   1) adds a shadow foot for each contact surface to the model, with the
+%      shadow toe angle coupled to the model's toe angle when the
+%      shadow_foot_marker_position constraint is used,
 %   2) calculates shadow foot coordinates from the experimental and
 %      initial guess kinematics and appends them as new coordinates,
-%   3) adds the shadow foot coordinates to the states coordinates,
+%   3) adds the shadow foot coordinates (except coupled toe angles) to the
+%      states coordinates,
 %   4) splits the shadow foot constraint terms (shadow_foot_position,
 %      shadow_foot_orientation, shadow_foot_velocity, and
 %      shadow_foot_angular_velocity) into one term per shadow foot
-%      coordinate.
+%      coordinate, and the shadow foot marker terms
+%      (shadow_foot_marker_position and shadow_foot_marker_velocity) into
+%      one term per hindfoot marker and axis.
 % Nothing is written except the model file with the shadow feet.
 %
 % (struct) -> (struct)
@@ -42,8 +47,20 @@ if ~valueOrAlternate(inputs, 'useShadowFeet', false)
     return
 end
 originalModelFileName = inputs.modelFileName;
+% The marker formulation only constrains the shadow hindfoot, so the
+% shadow toe angle is coupled to the model's toe angle instead
+inputs.useShadowFootMarkers = any(cellfun(@(term) ...
+    logical(term.isEnabled) && strcmp(term.type, ...
+    "shadow_foot_marker_position"), inputs.path));
+if inputs.useShadowFootMarkers && ...
+        ~valueOrAlternate(inputs, 'enforceCoordinateCouplers', true)
+    throw(MException('', "The shadow_foot_marker_position " + ...
+        "constraint couples each shadow toe angle to the model's toe " + ...
+        "angle, so <enforce_coordinate_couplers> must be true."))
+end
 [inputs.modelFileName, inputs.contactSurfaces] = ...
-    addShadowFeetToModel(originalModelFileName, inputs.contactSurfaces);
+    addShadowFeetToModel(originalModelFileName, inputs.contactSurfaces, ...
+    inputs.useShadowFootMarkers);
 inputs.model = Model(inputs.modelFileName);
 
 for i = 1 : length(inputs.contactSurfaces)
@@ -71,9 +88,17 @@ inputs.initialJointAngles = [inputs.initialJointAngles, ...
 inputs.initialCoordinateNames = [ ...
     reshape(string(inputs.initialCoordinateNames), 1, []), shadowNames];
 
+% Coupled shadow toe angles are set from the model's toe angles, so they
+% cannot be states
+shadowStateNames = shadowNames;
+if inputs.useShadowFootMarkers
+    shadowStateNames = shadowStateNames(~ismember(shadowStateNames, ...
+        cellfun(@(surface) surface.shadowCoordinateNames(1), ...
+        inputs.contactSurfaces)));
+end
 inputs.statesCoordinateNames = [ ...
     reshape(string(inputs.statesCoordinateNames), 1, []), ...
-    shadowNames(~ismember(shadowNames, ...
+    shadowStateNames(~ismember(shadowStateNames, ...
     string(inputs.statesCoordinateNames)))];
 inputs.statesCoordinateIndices = zeros(size(inputs.statesCoordinateNames));
 for i = 1 : length(inputs.statesCoordinateNames)
@@ -111,8 +136,52 @@ inputs.inverseDynamicsOutputColumns = findNonShadowQColumns( ...
     inputs.model, shadowNames);
 
 inputs = removeInitialStateValues(inputs);
+for i = 1 : length(inputs.contactSurfaces)
+    [inputs.contactSurfaces{i}.hindfootMarkerNames, ...
+        inputs.contactSurfaces{i}.hindfootMarkerPointsOnBody] = ...
+        findHindfootMarkers(inputs.model, inputs.contactSurfaces{i}, ...
+        inputs.useShadowFootMarkers);
+end
 inputs.path = splitShadowFootTerms(inputs.path, ...
     inputs.contactSurfaces);
+end
+
+% The heel, midfoot superior, and lateral markers of the contact surface,
+% with their locations in the hindfoot body frame. The shadow hindfoot is
+% a copy of the hindfoot body, so the same locations give the shadow
+% markers. The marker constraints need all three on the hindfoot and not
+% on one line, so they fix all six hindfoot degrees of freedom.
+function [names, pointsOnBody] = findHindfootMarkers(model, ...
+    contactSurface, required)
+names = [string(contactSurface.heelMarker), ...
+    string(contactSurface.midfootSuperiorMarker), ...
+    string(contactSurface.lateralMarker)];
+pointsOnBody = zeros(length(names), 3);
+if ~required
+    return
+end
+model.finalizeConnections();
+for i = 1 : length(names)
+    assert(model.getMarkerSet().contains(char(names(i))), "Shadow " + ...
+        "foot marker constraints: the model has no marker " + names(i))
+    marker = model.getMarkerSet().get(char(names(i)));
+    frame = marker.getParentFrame();
+    bodyName = string(frame.findBaseFrame().getName());
+    assert(bodyName == string(contactSurface.hindfootBodyName), ...
+        "Shadow foot marker constraints need the heel, midfoot " + ...
+        "superior, and lateral markers on the hindfoot body " + ...
+        contactSurface.hindfootBodyName + ", but " + names(i) + ...
+        " is on " + bodyName)
+    location = frame.findTransformInBaseFrame() ...
+        .shiftFrameStationToBase(marker.get_location());
+    pointsOnBody(i, :) = [location.get(0), location.get(1), ...
+        location.get(2)];
+end
+normal = cross(pointsOnBody(2, :) - pointsOnBody(1, :), ...
+    pointsOnBody(3, :) - pointsOnBody(1, :));
+assert(norm(normal) > 1e-6, "Shadow foot marker constraints: " + ...
+    strjoin(names, ", ") + " are on one line, so they do not fix " + ...
+    "the shadow hindfoot's orientation")
 end
 
 % Simbody orders the generalized coordinates by mobilized body, then by
@@ -156,13 +225,38 @@ end
 % (toe angle, three rotations, three translations): position covers the
 % translations, orientation the rotations and the toe angle, and the
 % velocity terms the speeds of the same coordinates.
+% The marker terms (shadow_foot_marker_position and
+% shadow_foot_marker_velocity) become one term per hindfoot marker and
+% axis.
 function newTerms = splitShadowFootTerms(terms, contactSurfaces)
 types = ["shadow_foot_position", "shadow_foot_orientation", ...
     "shadow_foot_velocity", "shadow_foot_angular_velocity"];
 components = {5 : 7, 1 : 4, 5 : 7, 1 : 4};
 isVelocity = [false, false, true, true];
+markerTypes = ["shadow_foot_marker_position", ...
+    "shadow_foot_marker_velocity"];
+axisNames = ["x", "y", "z"];
 newTerms = {};
 for i = 1 : length(terms)
+    markerTypeIndex = find(strcmp(markerTypes, terms{i}.type), 1);
+    if ~isempty(markerTypeIndex)
+        for surface = 1 : length(contactSurfaces)
+            markerNames = contactSurfaces{surface}.hindfootMarkerNames;
+            for marker = 1 : length(markerNames)
+                for axis = 1 : 3
+                    newTerm = terms{i};
+                    newTerm.shadowSurfaceIndex = surface;
+                    newTerm.shadowMarkerIndex = marker;
+                    newTerm.shadowAxis = axis;
+                    newTerm.shadowIsVelocity = markerTypeIndex == 2;
+                    newTerm.marker = convertStringsToChars( ...
+                        markerNames(marker) + "_" + axisNames(axis));
+                    newTerms{end + 1} = newTerm;
+                end
+            end
+        end
+        continue
+    end
     typeIndex = find(strcmp(types, terms{i}.type), 1);
     if isempty(typeIndex)
         newTerms{end + 1} = terms{i};

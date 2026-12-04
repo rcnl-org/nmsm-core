@@ -7,13 +7,15 @@
 % rotation sequence, and the shadow toes are attached to the shadow
 % hindfoot with a copy of the model's toe joint. The shadow feet move
 % independently of the rest of the model, and are kept in the same pose as
-% the model's feet with the shadow foot path constraints.
+% the model's feet with the shadow foot path constraints. If coupleToes is
+% true (default false), a coordinate coupler sets each shadow toe angle
+% equal to the model's toe angle.
 %
 % The new model is printed next to the original model with the suffix
 % "_shadowFeet". New bodies, joints, and coordinates are appended to the
 % end of their sets, so existing body indices are unchanged.
 %
-% (string, cell array of struct) -> (string, cell array of struct)
+% (string, cell array of struct, logical) -> (string, cell array of struct)
 % Adds shadow feet to the model and returns the new model file name
 
 % ----------------------------------------------------------------------- %
@@ -39,8 +41,11 @@
 % ----------------------------------------------------------------------- %
 
 function [shadowModelFileName, contactSurfaces] = ...
-    addShadowFeetToModel(modelFileName, contactSurfaces)
+    addShadowFeetToModel(modelFileName, contactSurfaces, coupleToes)
 import org.opensim.modeling.*
+if nargin < 3
+    coupleToes = false;
+end
 model = Model(modelFileName);
 model.finalizeConnections();
 for i = 1 : length(contactSurfaces)
@@ -71,6 +76,9 @@ for i = 1 : length(contactSurfaces)
         containers.Map({hindfootName, toesName}, ...
         {char(shadowHindfootName), char(shadowToesName)}), ...
         toesCoordinateName, shadowToesCoordinateName);
+    if coupleToes
+        addToesCoupler(model, toesCoordinateName, shadowToesCoordinateName);
+    end
     model.finalizeConnections();
     widenGroundJointRanges(model, groundCoordinateNames);
 
@@ -175,6 +183,21 @@ if ~isempty(customJoint)
     end
 end
 model.addJoint(joint);
+end
+
+% Sets the shadow toe angle equal to the model's toe angle. Treatment
+% Optimization enforces the coupler (makeKinematicConstraints), so the
+% shadow toe angle is not a state.
+function addToesCoupler(model, toesCoordinateName, shadowToesCoordinateName)
+import org.opensim.modeling.*
+coupler = CoordinateCouplerConstraint();
+coupler.setName(char(shadowToesCoordinateName + "_coupler"));
+independentNames = ArrayStr();
+independentNames.append(char(toesCoordinateName));
+coupler.setIndependentCoordinateNames(independentNames);
+coupler.setDependentCoordinateName(char(shadowToesCoordinateName));
+coupler.setFunction(LinearFunction(1, 0));
+model.addConstraint(coupler);
 end
 
 function repointSocket(socket, bodyNameMap)

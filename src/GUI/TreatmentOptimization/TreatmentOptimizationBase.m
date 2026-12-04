@@ -2390,9 +2390,10 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             end
             app.highlightTermRows(app.ConstraintTermsListTable, ...
                 incomplete, broken);
-            % The shadow_foot_position and shadow_foot_orientation terms
-            % are what keep shadow feet with the model's feet, so
-            % verifyShadowFeetSettings requires both
+            % The shadow_foot_position and shadow_foot_orientation terms,
+            % or the shadow_foot_marker_position term, are what keep
+            % shadow feet with the model's feet, so
+            % verifyShadowFeetSettings requires one of the two
             missingShadowFootTypes = string([]);
             if app.useShadowFeet()
                 enabledTypes = string(cellfun(@(term) term.type, ...
@@ -2403,13 +2404,17 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
                     "shadow_foot_orientation"];
                 missingShadowFootTypes = requiredTypes( ...
                     ~ismember(requiredTypes, enabledTypes));
+                if ismember("shadow_foot_marker_position", enabledTypes)
+                    missingShadowFootTypes = string([]);
+                end
             end
             missingShadowFootPose = ~isempty(missingShadowFootTypes);
             if missingShadowFootPose
                 problems(end + 1) = "  - use_shadow_feet is true on " + ...
                     "the Advanced tab, which requires enabled " + ...
                     strjoin(missingShadowFootTypes, " and ") + ...
-                    " constraint terms";
+                    " constraint terms, or an enabled " + ...
+                    "shadow_foot_marker_position constraint term";
             end
             % Unlike cost terms, an empty constraint set is legal
             app.constraintTermsValid = isempty(incomplete) && ...
