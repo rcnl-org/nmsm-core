@@ -239,8 +239,18 @@ function copyMexFunction(foot)
 % the wrong copy for a checkout inside another one, such as a worktree.)
 mexPath = fullfile(fileparts(fileparts(mfilename("fullpath"))), ...
     'core', 'mex');
+% Where it is built (compileGcpPointKinematicsMex), the single-thread MEX
+% function is used: it computes every point on a body from one transform
+% per frame, and runs one thread with one model, because GCP's parallel
+% workers already use every core. All of these have the same interface.
 version = getOpenSimVersion();
-if version >= 40501
+if version >= 40600
+    mexPath = fullfile(mexPath, ...
+        'pointKinematicsByBodySingleThreadMexWindows40600.mexw64');
+elseif version == 40500
+    mexPath = fullfile(mexPath, ...
+        'pointKinematicsByBodySingleThreadMexWindows40500.mexw64');
+elseif version >= 40501
     mexPath = fullfile(mexPath, 'pointKinematicsMexWindows40501.mexw64');
 else
     mexPath = fullfile(mexPath, 'pointKinematicsMexWindows40400.mexw64');

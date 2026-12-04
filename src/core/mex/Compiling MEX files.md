@@ -40,3 +40,17 @@ These steps will compile new MEX files. To add them to the NMSM Pipeline:
 6. Change the version number in your copied if statement at the top of the block to your current version number from the first step, and change the function call inside this if statment to use your new MEX file. 
 
 The NMSM Pipeline will now be able to use your new MEX functions when needed. 
+
+## Compiling the Ground Contact Personalization point kinematics MEX
+
+Ground Contact Personalization (GCP) computes foot marker and spring marker kinematics with `pointKinematicsByBodySingleThreadMexWindowsXXXXX.mexw64`. It is `PointKinematicsByBody.cpp` built with `-DNTHREADS=1`: it reads each body's transform and velocity once per time point and computes every point on that body from them, and it runs one thread with one copy of the model, because GCP's parallel workers (finite-difference gradients in `lsqnonlin`) already use every core.
+
+To compile it for one OpenSim version, follow steps 1–3 above to set up the compiler. Then run, for example:
+
+```matlab
+compileGcpPointKinematicsMex("C:\OpenSim 4.6", 40600)
+```
+
+The second argument is the version number from `getOpenSimVersion()`, used in the file name. If your Windows SDK version differs from `10.0.22621.0`, pass it as the third argument.
+
+To use a new version, open `prepareGroundContactPersonalizationInputs.m` and add it to the version checks in the `copyMexFunction` subfunction. OpenSim versions without this MEX function use `pointKinematicsMexWindowsXXXXX.mexw64`, which has the same interface.
