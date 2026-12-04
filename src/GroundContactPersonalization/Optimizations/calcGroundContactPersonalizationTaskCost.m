@@ -3,7 +3,12 @@
 % 
 %
 % (struct, Array of string, struct, struct, double) -> (Array of double)
-% Calculate cost for a Ground Contact Personalization task. 
+% Calculate cost for a Ground Contact Personalization task.
+%
+% The optional sixth argument is the struct made by
+% prepareGroundContactPersonalizationMexProblem for this task. When it is
+% given and not empty, the compiled version of this function computes the
+% same cost.
 
 % ----------------------------------------------------------------------- %
 % The NMSM Pipeline is a toolkit for model personalization and treatment  %
@@ -28,7 +33,11 @@
 % ----------------------------------------------------------------------- %
 
 function cost = calcGroundContactPersonalizationTaskCost( ...
-    values, fieldNameOrder, inputs, params, task)
+    values, fieldNameOrder, inputs, params, task, mexProblem)
+if nargin > 5 && ~isempty(mexProblem)
+    cost = feval(mexProblem.mexName, values, mexProblem);
+    return
+end
 % OpenSim models are non-serializable objects, so they cannot normally be
 % passed to a parallel pool. Using a persistent variable, the models are
 % opened once per parallel worker and repeatedly accessed. 

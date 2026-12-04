@@ -2,6 +2,11 @@
 %
 % (Array of number, struct) -> (Array of number)
 % returns the cost for all rounds of the Muscle Tendon optimization
+%
+% When the compiled MEX file mtpModeledValuesMexWindows is available (see
+% getModelPersonalizationMex), the whole evaluation runs in it. Problems it
+% does not implement exactly (it raises nmsm:mtpMex:unsupported) use the
+% MATLAB implementation below.
 
 % ----------------------------------------------------------------------- %
 % The NMSM Pipeline is a toolkit for model personalization and treatment  %
@@ -27,6 +32,21 @@
 
 function cost = computeMuscleTendonCostFunction(secondaryValues, ...
     primaryValues, isIncluded, inputs, params)
+persistent mexName
+if isempty(mexName)
+    mexName = getModelPersonalizationMex("mtp");
+end
+if mexName ~= ""
+    try
+        cost = feval(mexName, 'cost', secondaryValues, ...
+            primaryValues, isIncluded, inputs, params);
+        return
+    catch exception
+        if exception.identifier ~= "nmsm:mtpMex:unsupported"
+            rethrow(exception)
+        end
+    end
+end
 values = makeMtpValuesAsStruct(secondaryValues, primaryValues, ...
     isIncluded, inputs);
 modeledValues = calcMtpModeledValues(values, inputs, params);

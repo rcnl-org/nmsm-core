@@ -53,6 +53,17 @@ optimizerOptions = prepareOptimizerOptions(params, app);
 [optimizerOptions, cancelCleanup] = addOptimizationCancelButton( ...
     optimizerOptions, params.maxIterations, "Optimizing NCP", app);
 
+% Without CasADi, use the compiled objective and constraint if available
+mexData = [];
+if ~params.useCasadi
+    mexData = prepareNcpMexData(inputs, params, initialValues);
+end
+if isempty(mexData)
+    costFunction = @(values)computeNeuralControlCostFunction(values, ...
+        inputs, params);
+else
+    costFunction = @(values)feval(mexData.mexName, mexData, values);
+end
 
 if ~inputs.optimize_synergy_vectors
     % weights are fixed, not part of the design vector
@@ -65,9 +76,8 @@ if ~inputs.optimize_synergy_vectors
         finalValues = fmincon(derivatives.costFcn, initialValues, [], [], ...
             [], [], lowerBounds, upperbounds, [], optimizerOptions);
     else
-        finalValues = fmincon(@(values)computeNeuralControlCostFunction(values, ...
-            inputs, params), initialValues, [], [], [], [], lowerBounds, ...
-            upperbounds, [], optimizerOptions);
+        finalValues = fmincon(costFunction, initialValues, [], [], [], ...
+            [], lowerBounds, upperbounds, [], optimizerOptions);
     end
 elseif strcmpi(inputs.synergy_vector_normalization_method,'sum')
     % linear constraints
@@ -80,9 +90,9 @@ elseif strcmpi(inputs.synergy_vector_normalization_method,'sum')
             synergyWeightEquations, synergyWeightSums, lowerBounds, ...
             upperbounds, [], optimizerOptions);
     else
-        finalValues = fmincon(@(values)computeNeuralControlCostFunction(values, ...
-            inputs, params), initialValues, [], [], synergyWeightEquations, ...
-            synergyWeightSums, lowerBounds, upperbounds, [], optimizerOptions);
+        finalValues = fmincon(costFunction, initialValues, [], [], ...
+            synergyWeightEquations, synergyWeightSums, lowerBounds, ...
+            upperbounds, [], optimizerOptions);
     end
 elseif strcmpi(inputs.synergy_vector_normalization_method,'magnitude')
     % nonlinear constraints
@@ -96,10 +106,16 @@ elseif strcmpi(inputs.synergy_vector_normalization_method,'magnitude')
             [], [], lowerBounds, upperbounds, derivatives.constraintFcn, ...
             optimizerOptions);
     else
-        finalValues = fmincon(@(values)computeNeuralControlCostFunction(values, ...
-            inputs, params), initialValues, [], [], ...
-            [], [], lowerBounds, upperbounds, ...
-            @(values)nonlinearConstraints(values, inputs, normalizationTarget),optimizerOptions);
+        if isempty(mexData)
+            constraintFunction = @(values)nonlinearConstraints(values, ...
+                inputs, normalizationTarget);
+        else
+            constraintFunction = @(values)nonlinearConstraintsMex( ...
+                values, mexData, normalizationTarget);
+        end
+        finalValues = fmincon(costFunction, initialValues, [], [], ...
+            [], [], lowerBounds, upperbounds, constraintFunction, ...
+            optimizerOptions);
     end
 else
     error('Unknown normalization method: %s', ...
@@ -211,4 +227,11 @@ if inputs.enforce_bilateral_symmetry
 else
     ceq = sum(weights.^2, 2) - normalizationTarget;
 end
+end
+
+% nonlinearConstraints computed by the NCP MEX file
+function [c, ceq] = nonlinearConstraintsMex(values, mexData, ...
+    normalizationTarget)
+c = [];
+ceq = feval(mexData.mexName, mexData, values, normalizationTarget);
 end

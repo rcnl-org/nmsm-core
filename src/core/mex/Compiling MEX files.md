@@ -67,3 +67,22 @@ elseif version >= 40501
 ```
 
 GCP will now automatically use the single-thread MEX for the new OpenSim version. Treatment Optimization continues to use the standard multi-thread MEX through `pointKinematics.m`, which is unaffected by this change.
+
+## Model personalization MEX files
+
+Joint Model Personalization (JMP), Ground Contact Personalization (GCP), Muscle Tendon Personalization (MTP) and Neural Control Personalization (NCP) evaluate their optimization costs in compiled MEX files when one is available. The optimizers themselves (`lsqnonlin` and `fmincon`) still run in MATLAB, so the optimizer options, parallel finite differences and the GUI Cancel button work as before. The MEX files are written to give the same results as the MATLAB code, which stays in place and is used when no MEX file matches.
+
+| Tool | Source | MEX file | Uses OpenSim |
+| --- | --- | --- | --- |
+| JMP | `JmpInnerOptimization.cpp` | `jmpInnerOptimizationMexWindowsXXXXX.mexw64` | yes |
+| GCP | `GcpModeledValues.cpp` | `gcpModeledValuesMexWindowsXXXXX.mexw64` | yes |
+| MTP | `MtpModeledValues.cpp` | `mtpModeledValuesMexWindows.mexw64` | no |
+| NCP | `NcpModeledValues.cpp` | `ncpModeledValuesMexWindows.mexw64` | no |
+
+To compile them, set up the compiler as in steps 1 to 3 above, then run `compileModelPersonalizationMex` from `src/core/mex`. By default it compiles all four against `C:\OpenSim 4.5` as version `40500`. For another OpenSim version, give the install folder and the `getOpenSimVersion()` number, for example `compileModelPersonalizationMex(OpenSimRoot="C:\OpenSim 4.6", Version=40600)`. Use `Names=["jmp" "gcp"]` to compile only some of them. MTP and NCP do not call OpenSim, so their files have no version number and only need recompiling when their sources change.
+
+`getModelPersonalizationMex.m` picks the MEX file for the loaded OpenSim version. It uses the `40600` files for OpenSim 4.6 and later and the `40500` files for OpenSim 4.5.0. Add a branch there when you add files for another version. Without a matching file, each tool uses its MATLAB implementation. To force the MATLAB implementations, for example to compare results, set the environment variable `NMSM_DISABLE_MEX` to `1` before starting MATLAB.
+
+MATLAB does not run MEX functions on thread-based parallel pool workers, so on a `parpool('Threads')` pool the tools use their MATLAB implementations. Start a process-based pool, `parpool('Processes')`, to use the MEX files. JMP and GCP also need a process-based pool for OpenSim itself.
+
+MTP and NCP evaluations are so fast with the MEX files that the parallel finite differences (`UseParallel`) can cost more time than they save. In testing, a serial `fmincon` with the MEX file was 2 to 4 times faster than the parallel runs for the small NCP problems and the synthetic two-trial MTP problem, but not for the MTP tutorial, so `UseParallel` was left on.

@@ -37,12 +37,14 @@ verifyParams(params);
 outputModel = Model(inputs.model);
 for i=1:length(inputs.tasks)
     updateRunTaskGui(app, i, length(inputs.tasks));
-    functions = makeFunctions(inputs.tasks{i}.parameters, ...
+    [functions, adjustments] = makeFunctions(inputs.tasks{i}.parameters, ...
         inputs.tasks{i}.scaling, inputs.tasks{i}.markers, ...
         inputs.tasks{i}.anatomicalMarkers);
     params.markerNames = getMarkersInTask(outputModel, ...
         inputs.tasks{i});
     taskParams = mergeStructs(inputs.tasks{i}, params);
+    % Describes the functions for the compiled inner optimization
+    taskParams.modelAdjustments = adjustments;
     outputModelFileName = saveTempOutputModel(inputs.modelFileName, ...
         outputModel);
     optimizedValues = computeKinematicCalibration(outputModelFileName, ...
@@ -113,16 +115,26 @@ outputModel.finalizeConnections();
 outputModel.print(outputModelFileName);
 end
 
-function functions = makeFunctions(...
+% The adjustments struct describes the same functions, in the same order,
+% for the compiled inner optimization (see computeInnerOptimizationMex).
+function [functions, adjustments] = makeFunctions(...
     parameters, scaling, markers, anatomicalMarkers)
 functions = {};
+adjustments = struct('types', zeros(1, 0), 'names', {cell(1, 0)}, ...
+    'coordinates', zeros(1, 0), 'anatomicalMarkers', false(1, 0));
 for i=1:length(parameters)
     p = parameters{i};
     functions{i} = makeJointFunction(p{1}, p{2}, p{3}, p{4});
+    % 1 parent translation, 2 parent orientation, 3 child translation,
+    % 4 child orientation
+    adjustments = addAdjustment(adjustments, ...
+        1 + ~p{3} + 2 * ~p{2}, p{1}, p{4}, false);
 end
 for i=1:length(scaling)
     functions{end + 1} = makeScalingFunction( ...
         scaling(i), anatomicalMarkers);
+    adjustments = addAdjustment(adjustments, 5, scaling(i), 0, ...
+        anatomicalMarkers);
 end
 for i=1:length(markers)
     marker = markers{i};
@@ -130,14 +142,25 @@ for i=1:length(markers)
     axis = marker(2);
     if strcmp(axis, "x")
         functions{end + 1} = makeMarkerFunction(name, "x");
+        adjustments = addAdjustment(adjustments, 6, name, 0, false);
     end
     if strcmp(axis, "y")
         functions{end + 1} = makeMarkerFunction(name, "y");
+        adjustments = addAdjustment(adjustments, 6, name, 1, false);
     end
     if strcmp(axis, "z")
         functions{end + 1} = makeMarkerFunction(name, "z");
+        adjustments = addAdjustment(adjustments, 6, name, 2, false);
     end
 end
+end
+
+function adjustments = addAdjustment(adjustments, type, name, ...
+    coordinate, anatomicalMarkers)
+adjustments.types(end + 1) = type;
+adjustments.names{end + 1} = char(name);
+adjustments.coordinates(end + 1) = double(coordinate);
+adjustments.anatomicalMarkers(end + 1) = logical(anatomicalMarkers);
 end
 
 function markerNames = getMarkersInTask(model, task)

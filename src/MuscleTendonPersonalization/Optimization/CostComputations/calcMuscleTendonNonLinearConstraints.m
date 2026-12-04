@@ -27,6 +27,24 @@
 
 function [c, ceq] = calcMuscleTendonNonLinearConstraints(values, ...
     primaryValues, isIncluded, inputs, params)
+% Uses mtpModeledValuesMexWindows when available, as
+% computeMuscleTendonCostFunction does.
+persistent mexName
+if isempty(mexName)
+    mexName = getModelPersonalizationMex("mtp");
+end
+if mexName ~= ""
+    try
+        c = feval(mexName, 'constraints', values, primaryValues, ...
+            isIncluded, inputs);
+        ceq = [];
+        return
+    catch exception
+        if exception.identifier ~= "nmsm:mtpMex:unsupported"
+            rethrow(exception)
+        end
+    end
+end
 
 ceq = [];
 values = makeMtpValuesAsStruct(values, primaryValues, isIncluded, inputs);
