@@ -4,6 +4,7 @@
 
 ### Added
 - Added an MTP cost term called "grouped_activation_similarity" that penalizes magnitude and shape differences between modeled muscle activations within each <activation_muscle_groups> entry.
+- Added support for OpenSim 4.6.
 
 ### Fixed
 - Fixed a bug causing JMP to ignore the final frame in a time range.
@@ -34,9 +35,12 @@
 - Added an error when enforce_bilateral_symmetry is used with synergy groups that list mirrored muscles in different orders.
 - Added an error for an invalid <surrogate_model_polynomial_degree>.
 - Added an error when the MTLI passive_joint_moment cost term is used with passive trials that do not have 101 time points.
+- Fixed a bug causing the JMP marker error report to crash on OpenSim 4.5.2 and later.
+- Fixed a bug causing GCP to crash when nmsm-core is installed in a folder whose name does not contain nmsm-core.
 
 ### Changed
 - Surrogate model creation is faster and no longer uses eval.
+- On OpenSim 4.6, GCP uses a single-thread point kinematics MEX file, so the parallel workers no longer compete for cores.
 
 ## v.1.5.4 2026-09-12
 
