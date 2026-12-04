@@ -206,11 +206,11 @@ for synergyGroup = 1 : numel(osimx.synergyGroups)
             legend(legendString, fontsize = params.legendFontSize, ...
                 Interpreter="none")
         end
-        maxWeights = max(tracked.data, [], "all");
-        for k = 1 : numel(results.data)
-            maxWeights(k) = max(results.data{k}, [], "all");
-        end
-        ylim([0 max(maxWeights)])
+        % Start the axis below zero when any weight is negative
+        allWeights = [tracked.data(:); ...
+            cell2mat(cellfun(@(x) x(:), results.data(:), ...
+            UniformOutput=false))];
+        ylim([min(0, min(allWeights)) max(allWeights)])
         synergyNumber = synergyNumber + 1;
     end
 end
