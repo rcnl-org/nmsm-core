@@ -43,27 +43,16 @@ These steps will compile new MEX files. To add them to the NMSM Pipeline:
 
 The NMSM Pipeline will now be able to use your new MEX functions when needed.
 
-## Compiling the single-thread point kinematics MEX for GCP
+## Compiling the Ground Contact Personalization point kinematics MEX
 
-Ground Contact Personalization (GCP) uses MATLAB's parallel computing toolbox to compute finite-difference gradients in parallel. Each parallel worker calls the point kinematics MEX function, which internally uses multiple threads. Running both at the same time causes thread over-subscription and significantly slows down GCP. To avoid this, GCP uses a separate single-thread version of the point kinematics MEX, so that MATLAB's parallel workers are the only level of parallelism.
+Ground Contact Personalization (GCP) computes foot marker and spring marker kinematics with `pointKinematicsByBodySingleThreadMexWindowsXXXXX.mexw64`. It is `PointKinematicsByBody.cpp` built with `-DNTHREADS=1`: it reads each body's transform and velocity once per time point and computes every point on that body from them, and it runs one thread with one copy of the model, because GCP's parallel workers (finite-difference gradients in `lsqnonlin`) already use every core. It replaces `pointKinematicsSingleThreadMexWindows40600.mexw64` (`PointKinematicsSingleThread.cpp`, the multi-point MEX with `NTHREADS` 1), which GCP no longer uses.
 
-The source file `PointKinematicsSingleThread.cpp` is identical to `PointKinematics.cpp` with one change: `#define NTHREADS 1` instead of `#define NTHREADS 20`.
-
-To compile it:
-
-1. Follow the same compilation steps as for the standard point kinematics MEX, but in `compilePointKinematicsMex.m` change `PointKinematics.cpp` to `PointKinematicsSingleThread.cpp` before running.
-
-2. Rename the compiled file to `pointKinematicsSingleThreadMexWindowsXXXXX.mexw64`, where `XXXXX` is the OpenSim version number from `getOpenSimVersion()`.
-
-3. Open `prepareGroundContactPersonalizationInputs.m` and find the `copyMexFunction` subfunction near the bottom of the file. Add a new version check at the top of the if block that routes the new version to your single-thread file:
+To compile it for one OpenSim version, follow steps 1–3 above to set up the compiler. Then run, for example:
 
 ```matlab
-if version >= XXXXX
-    mexPath = fullfile(mexPath, 'pointKinematicsSingleThreadMexWindowsXXXXX.mexw64');
-elseif version >= 40600
-    mexPath = fullfile(mexPath, 'pointKinematicsSingleThreadMexWindows40600.mexw64');
-elseif version >= 40501
-    ...
+compileGcpPointKinematicsMex("C:\OpenSim 4.6", 40600)
 ```
 
-GCP will now automatically use the single-thread MEX for the new OpenSim version. Treatment Optimization continues to use the standard multi-thread MEX through `pointKinematics.m`, which is unaffected by this change.
+The second argument is the version number from `getOpenSimVersion()`, used in the file name. If your Windows SDK version differs from `10.0.22621.0`, pass it as the third argument.
+
+To use a new version, open `prepareGroundContactPersonalizationInputs.m` and add it to the version checks in the `copyMexFunction` subfunction. OpenSim versions without this MEX function use `pointKinematicsMexWindowsXXXXX.mexw64`, which has the same interface.
