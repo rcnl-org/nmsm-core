@@ -31,6 +31,7 @@
 % permissions and limitations under the License.                          %
 % ----------------------------------------------------------------------- %
 
+
 function inputs = initializeRestingSpringLength(inputs)
 for surface = 1:length(inputs.surfaces)
     [modeledJointPositions, modeledJointVelocities] = ...
@@ -38,26 +39,19 @@ for surface = 1:length(inputs.surfaces)
         inputs.surfaces{surface}.experimentalJointPositions, ...
         inputs.surfaces{surface}.jointKinematicsBSplines, ...
         inputs.surfaces{surface}.bSplineCoefficients);
-    modeledValues{surface}.springHeights = zeros(size(...
-        modeledJointPositions, 2), length(inputs.springConstants));
-    modeledValues{surface}.springVelocities = ...
-        modeledValues{surface}.springHeights;
 
     % As this optimization only calibrates the resting spring length,
-    % marker positions cannot change. 
-    [model, state] = Model(inputs.surfaces{surface}.model);
-    for i=1:size(modeledJointPositions, 2)
-        [model, state] = updateModelPositionAndVelocity(model, state, ...
-            modeledJointPositions(:, i), modeledJointVelocities(:, i));
-        for j = 1:length(inputs.springConstants)
-            modeledValues{surface}.springHeights(i, j) = ...
-                model.getMarkerSet().get("spring_marker_" + num2str(j)) ...
-                .getLocationInGround(state).get(1);
-            modeledValues{surface}.springVelocities(i, j) = ...
-                model.getMarkerSet().get("spring_marker_" + num2str(j)) ...
-                .getVelocityInGround(state).get(1);
-        end
-    end
+    % marker positions cannot change. Rows are frames and columns are
+    % springs.
+    kinematics = calcGCPPointKinematics(inputs.surfaces{surface}, ...
+        Model(inputs.surfaces{surface}.model), modeledJointPositions, ...
+        modeledJointVelocities);
+    numFrames = size(modeledJointPositions, 2);
+    numSprings = size(kinematics.springPositions, 3);
+    modeledValues{surface}.springHeights = reshape( ...
+        kinematics.springPositions(:, 2, :), numFrames, numSprings);
+    modeledValues{surface}.springVelocities = reshape( ...
+        kinematics.springVelocities(:, 2, :), numFrames, numSprings);
 end
 
 inputs.restingSpringLength = lsqnonlin( ...
@@ -66,57 +60,35 @@ inputs.restingSpringLength = lsqnonlin( ...
     inputs.initialRestingSpringLength, [], []);
 end
 
-% Cost only depends on vertical ground reaction force tracking.
+% Cost only depends on vertical ground reaction force tracking. Every frame
+% and spring is evaluated at once.
 function cost = calcRestingSpringLengthCost(restingSpringLength, ...
     inputs, modeledValues)
 cost = [];
 for surface = 1:length(inputs.surfaces)
     verticalForce = ...
         inputs.surfaces{surface}.experimentalGroundReactionForces(2, :);
-    modeledVerticalGrf = zeros(size(verticalForce));
-    for i = 1:length(modeledVerticalGrf)
-        for j = 1:length(inputs.springConstants)
-            % The freglyVerticalGrf model closely approximates a linear 
-            % spring during contact while allowing a small force with a 
-            % small slope to exist for spring markers out of contact. This 
-            % can help the optimization algorithm find a better search 
-            % direction when springs are incorrectly out of contact.
-            height = modeledValues{surface}.springHeights(i, j);
-            velocity = modeledValues{surface}.springVelocities(i, j);
-            klow = 1e-1;
-            h = 1e-3;
-            c = 5e-4;
-            ymax = 1e-2;
-            Kval = inputs.springConstants(j);
-            height = height - restingSpringLength;
-            numFrames = length(height);
-            v = ones(numFrames, 1)' .* ((Kval + klow) ./ (Kval - klow));
-            s = ones(numFrames, 1)' .* ((Kval - klow) ./ 2);
-            constant = -s .* (v .* ymax - c .* log(cosh((ymax + h) ./ c)));
-            freglyVerticalGrf = -s .* (v .* height - c .* ...
-                log(cosh((height + h) ./ c))) - constant;
-            freglyVerticalGrf(isnan(freglyVerticalGrf)) = ...
-                min(min(freglyVerticalGrf));
-            freglyVerticalGrf(isinf(freglyVerticalGrf)) = ...
-                min(min(freglyVerticalGrf));
-            modeledVerticalGrf(i) = modeledVerticalGrf(i) + ...
-                freglyVerticalGrf * (1 + inputs.dampingFactor * ...
-                velocity);
-        end
-    end
+    % The freglyVerticalGrf model closely approximates a linear spring
+    % during contact while allowing a small force with a small slope to
+    % exist for spring markers out of contact. This can help the
+    % optimization algorithm find a better search direction when springs
+    % are incorrectly out of contact.
+    height = modeledValues{surface}.springHeights;
+    velocity = modeledValues{surface}.springVelocities;
+    klow = 1e-1;
+    h = 1e-3;
+    c = 5e-4;
+    ymax = 1e-2;
+    Kval = reshape(inputs.springConstants, 1, []);
+    height = height - restingSpringLength;
+    v = (Kval + klow) ./ (Kval - klow);
+    s = (Kval - klow) ./ 2;
+    constant = -s .* (v .* ymax - c .* log(cosh((ymax + h) ./ c)));
+    freglyVerticalGrf = -s .* (v .* height - c .* ...
+        log(cosh((height + h) ./ c))) - constant;
+    modeledVerticalGrf = sum(freglyVerticalGrf .* (1 + ...
+        inputs.dampingFactor * velocity), 2)';
     cost = [cost sqrt(1 / length(verticalForce)) * ...
         (verticalForce - modeledVerticalGrf)];
 end
-end
-
-function [model, state] = updateModelPositionAndVelocity(model, state, ...
-    jointPositions, jointVelocities)
-for j=1:size(jointPositions, 1)
-    model.getCoordinateSet().get(j-1).setValue(state, ...
-        jointPositions(j));
-    model.getCoordinateSet().get(j-1).setSpeedValue(state, ...
-        jointVelocities(j));
-end
-model.assemble(state)
-model.realizeVelocity(state)
 end
