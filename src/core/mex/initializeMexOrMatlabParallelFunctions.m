@@ -32,9 +32,12 @@
 function version = initializeMexOrMatlabParallelFunctions(modelFile)
 version = getOpenSimVersion();
 if isequal(mexext, 'mexw64')
-    if version >= 40600
-        pointKinematicsMexWindows40600(modelFile);
-        inverseDynamicsMomentumMetabolicOrientationMexWindows40600(modelFile);
+    if hasTreatmentOptimizationMex(version) && version >= 40600
+        pointKinematicsByBodyMexWindows40600(modelFile);
+        inverseDynamicsModeledValuesMexWindows40600(modelFile);
+    elseif hasTreatmentOptimizationMex(version)
+        pointKinematicsByBodyMexWindows40500(modelFile);
+        inverseDynamicsModeledValuesMexWindows40500(modelFile);
     elseif version >= 40501
         pointKinematicsMexWindows40501(modelFile);
         inverseDynamicsBasedModeledValuesMexWindows40501(modelFile);
