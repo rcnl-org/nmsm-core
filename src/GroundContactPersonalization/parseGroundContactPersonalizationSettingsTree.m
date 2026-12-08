@@ -82,6 +82,7 @@ end
 % Get inputs for each foot
 inputs.surfaces = getContactSurfaces(inputs, tree);
 inputs = getInitialValues(inputs, tree);
+inputs = getOsimxInitialGuess(inputs, tree);
 end
 
 % (struct, struct) -> (struct)
@@ -222,6 +223,114 @@ inputs.initialDynamicFrictionCoefficient = str2double(getTextFromField( ...
 inputs.initialViscousFrictionCoefficient = str2double(getTextFromField( ...
     getFieldByNameOrAlternate(tree, ...
     'initial_viscous_friction_coefficient', '5')));
+end
+
+% (struct, struct) -> (struct)
+% When <parse_initial_guess_from_osimx> is true, reads the contact surfaces
+% of the input .osimx file to use as the initial guess in place of the
+% initial_* values. GCP fits one set of contact parameters shared by every
+% foot, so the osimx surfaces whose hindfoot body matches an enabled foot
+% are averaged (they are identical in an .osimx file written by GCP). If
+% no hindfoot body matches, every osimx surface is used. The values are
+% applied in prepareGroundContactPersonalizationInputs, once the foot
+% models and their spring markers exist.
+function inputs = getOsimxInitialGuess(inputs, tree)
+inputs.parseInitialGuessFromOsimx = strcmpi(getTextFromField( ...
+    getFieldByNameOrAlternate(tree, 'parse_initial_guess_from_osimx', ...
+    'false')), 'true');
+if ~inputs.parseInitialGuessFromOsimx
+    return
+end
+if isempty(inputs.inputOsimxFile)
+    throw(MException('', ['<parse_initial_guess_from_osimx> is true ' ...
+        'but no <input_osimx_file> is given.']))
+end
+osimx = parseOsimxFile(inputs.inputOsimxFile, Model(inputs.bodyModel));
+if ~isfield(osimx, 'groundContact') || ...
+        isempty(osimx.groundContact.contactSurface)
+    throw(MException('', "The input .osimx file " + ...
+        inputs.inputOsimxFile + " has no contact surfaces to use as " + ...
+        "an initial guess."))
+end
+osimxSurfaces = osimx.groundContact.contactSurface;
+
+footBodies = string(cellfun(@(surface) surface.hindfootBodyName, ...
+    inputs.surfaces, 'UniformOutput', false));
+osimxBodies = string(cellfun(@(surface) surface.hindfootBodyName, ...
+    osimxSurfaces, 'UniformOutput', false));
+used = ismember(osimxBodies, footBodies);
+if ~any(used)
+    warning("No contact surface in " + inputs.inputOsimxFile + ...
+        " has the hindfoot body of an enabled foot (" + ...
+        strjoin(footBodies, ", ") + "). The initial guess averages " + ...
+        "every contact surface in the file (" + ...
+        strjoin(osimxBodies, ", ") + ").")
+    used(:) = true;
+end
+osimxSurfaces = osimxSurfaces(used);
+
+numSprings = cellfun(@(surface) length(surface.springs), osimxSurfaces);
+if any(numSprings ~= numSprings(1))
+    throw(MException('', "The contact surfaces used for the initial " + ...
+        "guess in " + inputs.inputOsimxFile + " have different " + ...
+        "numbers of springs (" + strjoin(string(numSprings), ", ") + ")."))
+end
+springConstants = zeros(length(osimxSurfaces), numSprings(1));
+scalars = zeros(length(osimxSurfaces), 5);
+for i = 1 : length(osimxSurfaces)
+    osimxSurfaces{i}.springs = orderSpringsByName( ...
+        osimxSurfaces{i}.springs);
+    springConstants(i, :) = cellfun(@(spring) spring.springConstant, ...
+        osimxSurfaces{i}.springs);
+    scalars(i, :) = [osimxSurfaces{i}.restingSpringLength, ...
+        osimxSurfaces{i}.dampingFactor, ...
+        osimxSurfaces{i}.dynamicFrictionCoefficient, ...
+        osimxSurfaces{i}.viscousFrictionCoefficient, ...
+        osimxSurfaces{i}.latchingVelocity];
+end
+if any(isnan(springConstants), 'all') || any(isnan(scalars), 'all')
+    throw(MException('', "The contact surfaces in " + ...
+        inputs.inputOsimxFile + " have missing or non-numeric values."))
+end
+if any(max(springConstants, [], 1) ~= min(springConstants, [], 1)) ...
+        || any(max(scalars, [], 1) ~= min(scalars, [], 1))
+    disp("The contact surfaces in " + inputs.inputOsimxFile + ...
+        " have different parameters. The initial guess is their average.")
+end
+
+guess.springConstants = mean(springConstants, 1);
+guess.restingSpringLength = mean(scalars(:, 1));
+guess.dampingFactor = mean(scalars(:, 2));
+guess.dynamicFrictionCoefficient = mean(scalars(:, 3));
+guess.viscousFrictionCoefficient = mean(scalars(:, 4));
+guess.surfaces = osimxSurfaces;
+inputs.osimxInitialGuess = guess;
+
+% Latching velocity is not a design variable, so the settings value is
+% kept; a mismatch is reported because the osimx parameters were fit with
+% the other value.
+osimxLatchingVelocity = mean(scalars(:, 5));
+if abs(osimxLatchingVelocity - inputs.latchingVelocity) > ...
+        1e-12 * max(1, abs(inputs.latchingVelocity))
+    disp("The latching velocity in " + inputs.inputOsimxFile + " (" + ...
+        osimxLatchingVelocity + ") differs from <latching_velocity> (" ...
+        + inputs.latchingVelocity + "). GCP uses " + ...
+        inputs.latchingVelocity + ".")
+end
+end
+
+% (Cell array of struct) -> (Cell array of struct)
+% Orders osimx springs as spring_marker_1, spring_marker_2, ... so each
+% spring constant lines up with the spring marker of the same number in
+% the foot models. Springs with other names keep their file order.
+function springs = orderSpringsByName(springs)
+names = string(cellfun(@(spring) spring.name, springs, ...
+    'UniformOutput', false));
+numbers = str2double(extractAfter(names, "spring_marker_"));
+if ~any(isnan(numbers))
+    [~, order] = sort(numbers);
+    springs = springs(order);
+end
 end
 
 % Gets single-value params.

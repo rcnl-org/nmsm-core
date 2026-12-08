@@ -81,8 +81,20 @@ for foot = 1:length(inputs.surfaces)
         newSurface.springs{i} = addGcpSpring(inputs, foot, i);
     end
     
-    index = 1 + length(osimx.groundContact.contactSurface);
+    % Surfaces already in the input .osimx file for the same hindfoot
+    % body (for example from the run that gave the initial guess) are
+    % replaced, so the foot is not listed twice.
+    % logical() because cellfun on an empty cell returns a double
+    sameBody = logical(cellfun(@(surface) strcmp( ...
+        surface.hindfootBodyName, newSurface.hindfootBodyName), ...
+        osimx.groundContact.contactSurface));
+    index = find(sameBody, 1);
+    if isempty(index)
+        index = 1 + length(osimx.groundContact.contactSurface);
+    end
     osimx.groundContact.contactSurface{index} = newSurface;
+    sameBody(index) = false;
+    osimx.groundContact.contactSurface(sameBody) = [];
 end
 end
 

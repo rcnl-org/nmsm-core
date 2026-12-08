@@ -51,7 +51,71 @@ inputs.dynamicFrictionCoefficient = ...
 inputs.viscousFrictionCoefficient = ...
     inputs.initialViscousFrictionCoefficient;
 inputs.restingSpringLength = inputs.initialRestingSpringLength;
+if isfield(inputs, 'osimxInitialGuess')
+    inputs = applyOsimxInitialGuess(inputs);
+end
 inputs.osimVersion = getOpenSimVersion();
+end
+
+% (struct) -> (struct)
+% Replaces the initial values with the contact parameters parsed from the
+% input .osimx file. Spring constants are matched to spring markers by
+% number, so the osimx file must have one spring per spring marker; spring
+% locations that differ from the new foot models (for example from a
+% different grid or model) are reported but do not stop the run.
+function inputs = applyOsimxInitialGuess(inputs)
+guess = inputs.osimxInitialGuess;
+if length(guess.springConstants) ~= inputs.numSpringMarkers
+    throw(MException('', "The input .osimx file has " + ...
+        length(guess.springConstants) + " springs per contact " + ...
+        "surface, but the foot models have " + inputs.numSpringMarkers + ...
+        " spring markers. Use the <grid_width> and <grid_height> of " + ...
+        "the run that wrote the .osimx file."))
+end
+for foot = 1 : length(inputs.surfaces)
+    warnIfSpringLocationsDiffer(inputs.surfaces{foot}, guess.surfaces);
+end
+inputs.springConstants = guess.springConstants;
+inputs.dampingFactor = guess.dampingFactor;
+inputs.dynamicFrictionCoefficient = guess.dynamicFrictionCoefficient;
+inputs.viscousFrictionCoefficient = guess.viscousFrictionCoefficient;
+inputs.restingSpringLength = guess.restingSpringLength;
+end
+
+% (struct, Cell array of struct) -> (None)
+% Compares the spring markers of a foot model with the springs of the
+% osimx contact surface that has the same hindfoot body, if there is one.
+function warnIfSpringLocationsDiffer(surface, osimxSurfaces)
+tolerance = 1e-3;
+for i = 1 : length(osimxSurfaces)
+    if ~strcmp(osimxSurfaces{i}.hindfootBodyName, surface.hindfootBodyName)
+        continue
+    end
+    model = Model(surface.model);
+    springs = osimxSurfaces{i}.springs;
+    distances = zeros(1, length(springs));
+    sameBodies = true;
+    for j = 1 : length(springs)
+        markerName = "spring_marker_" + j;
+        sameBodies = sameBodies && strcmp(springs{j}.parentBody, ...
+            getMarkerBodyName(model, markerName));
+        distances(j) = norm(springs{j}.location - Vec3ToArray( ...
+            model.getMarkerSet().get(markerName).get_location()));
+    end
+    if ~sameBodies || max(distances) > tolerance
+        bodyNote = "";
+        if ~sameBodies
+            bodyNote = ", some on a different body";
+        end
+        warning("The springs in the input .osimx file for " + ...
+            surface.hindfootBodyName + " do not line up with the new " + ...
+            "spring markers (largest distance " + ...
+            1000 * max(distances) + " mm" + bodyNote + "). Spring " + ...
+            "constants are assigned by spring number, so the initial " + ...
+            "guess may not match the .osimx file.")
+    end
+    return
+end
 end
 
 % (struct, struct, struct, double) -> (struct)

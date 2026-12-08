@@ -16,6 +16,8 @@
 		<kinematics_filter_cutoff>10</kinematics_filter_cutoff>
 		<!--Flag (true, false) indicating whether the initial resting spring length will be calibrated before optimization rounds. Recommended true unless the chosen initial value is desired.-->
 		<initialize_resting_spring_length>true</initialize_resting_spring_length>
+		<!--*Optional* Flag (true, false) indicating whether the initial spring constants, resting spring length, damping factor, and friction coefficients are read from the contact surfaces in <input_osimx_file> instead of the initial_* values below. Contact surfaces whose hindfoot body matches an enabled foot are averaged; if none match, every contact surface in the file is used. The .osimx file must have one spring per spring marker, so use the grid size of the run that wrote it. If <initialize_resting_spring_length> is true, the resting spring length is still recalibrated, starting from the .osimx value. Default is false.-->
+		<parse_initial_guess_from_osimx>false</parse_initial_guess_from_osimx>
 		<!--Number of spring markers in width of spring marker grid. Default is 5.-->
 		<grid_width>5</grid_width>
 		<!--Number of spring markers in height of spring marker grid. Default is 15.-->
