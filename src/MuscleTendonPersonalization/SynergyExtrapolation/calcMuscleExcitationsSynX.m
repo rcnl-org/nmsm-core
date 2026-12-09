@@ -28,6 +28,9 @@
 %                  residual excitation reconstruction
 %   TrialIndex - trial index for each task - cell array (nTask cells)
 %   nOtherDesignVariables - number of other design variables - double
+%   fast - optional, inputs.mtpFast from prepareMtpFastEvaluation: the
+%          rounded EMG is taken from it, and the EMG splines of each trial
+%          are refit and evaluated for all muscles at once
 %
 % returns muscle excitations given a combination of measured muscle
 % excitations and SynX-constructed muscle excitaitons
@@ -56,9 +59,16 @@
 
 function [muscleExcitations, muscleExcitationsNoTDelay] = ...
     calcMuscleExcitationsSynX(experimentalData, timeDelay, ...
-    emgScalingFactor, synergyExtrapolationVariables, params)
-
-experimentalData.emgDataExpanded = round(experimentalData.emgDataExpanded, 4);
+    emgScalingFactor, synergyExtrapolationVariables, params, fast)
+if nargin < 6
+    fast = [];
+end
+if isempty(fast)
+    experimentalData.emgDataExpanded = round( ...
+        experimentalData.emgDataExpanded, 4);
+else
+    experimentalData.emgDataExpanded = fast.roundedEmgDataExpanded;
+end
 
 % Reconstruct unmeasured muscle excitations using SynX process
 unmeasuredEmgSignals = getUnmeasuredMuscleExcitations(params, ...
@@ -77,12 +87,18 @@ emgData = emgData .* emgScalingFactor;
 % Distribute residual excitations
 muscleExcitationsNoTDelay = distributeResidualExcitations(emgData, ...
     params.currentEmgChannelGroups, residualExcitations);
-% Create EMG splines
-emgSplines = createEmgSignals(muscleExcitationsNoTDelay, ...
-    experimentalData.emgTime, timeDelay);
-% Interpolate Emg
-muscleExcitations = evaluateEmgSplines(experimentalData.emgTime, ...
-    emgSplines, timeDelay);
+if isempty(fast)
+    % Create EMG splines
+    emgSplines = createEmgSignals(muscleExcitationsNoTDelay, ...
+        experimentalData.emgTime, timeDelay);
+    % Interpolate Emg
+    muscleExcitations = evaluateEmgSplines(experimentalData.emgTime, ...
+        emgSplines, timeDelay);
+else
+    muscleExcitations = evaluateStackedEmgSplines(fitStackedEmgSplines( ...
+        muscleExcitationsNoTDelay, fast.synxSplineSetup), ...
+        fast.interpTimes, timeDelay / 10);
+end
 % muscleExcitations = permute(muscleExcitations,[1 3 2]);
 end
 

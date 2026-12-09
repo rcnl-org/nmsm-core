@@ -29,6 +29,23 @@ function cost = computeMuscleTendonCostFunction(secondaryValues, ...
     primaryValues, isIncluded, inputs, params)
 values = makeMtpValuesAsStruct(secondaryValues, primaryValues, ...
     isIncluded, inputs);
+if isfield(inputs, "mtpFast")
+    % Precomputed and cached evaluation, see prepareMtpFastEvaluation
+    isSynx = isfield(inputs, "synergyExtrapolation");
+    % With SynX, the moments without SynX are only used by this cost term
+    needsMoments = ~isSynx || any(cellfun(@(term) term.isEnabled && ...
+        term.type == "inverse_dynamics_load_tracking", params.costTerms));
+    modeledValues = calcMtpModeledValuesFast(values, inputs, false, ...
+        needsMoments);
+    if isSynx
+        synxModeledValues = calcMtpModeledValuesFast(values, inputs, true);
+    else
+        synxModeledValues = struct();
+    end
+    cost = calcMtpCost(values, synxModeledValues, modeledValues, ...
+        inputs, params);
+    return
+end
 modeledValues = calcMtpModeledValues(values, inputs, params);
 if isfield(inputs, "synergyExtrapolation")
     synxModeledValues = calcMtpSynXModeledValues(values, inputs, params);
