@@ -67,3 +67,17 @@ elseif version >= 40501
 ```
 
 GCP will now automatically use the single-thread MEX for the new OpenSim version. Treatment Optimization continues to use the standard multi-thread MEX through `pointKinematics.m`, which is unaffected by this change.
+## Compiling the Joint Model Personalization MEX
+
+Joint Model Personalization (JMP) evaluates its cost with `JmpFastInverseKinematics.cpp`. For each set of design variables it applies the joint, scaling and marker adjustments to a copy of the model and solves inverse kinematics at every marker frame with its own Gauss-Newton solver, which uses Simbody's analytic Jacobians. OpenSim's `InverseKinematicsSolver::track()` hands every frame to a general-purpose optimizer (IPOPT when the model has constraints) and spent 15-20 ms per frame on the tutorial model, about 90-95% of the JMP run time. The MEX file solves the same problem in about 1 ms per frame and reaches the same or a slightly lower marker error.
+
+To compile it, run `compileJmpFastIkMex` in MATLAB with the OpenSim installation and its version number from `getOpenSimVersion()`:
+
+```matlab
+compileJmpFastIkMex()                                            % OpenSim 4.5 (40500)
+compileJmpFastIkMex(OpenSimRoot="C:\OpenSim 4.6", Version=40600) % OpenSim 4.6
+```
+
+This writes `jmpFastIkMexWindowsXXXXX.mexw64` to this folder. OpenSim 4.6 headers need C++20, which the script selects for versions of 40600 and above. To support a new OpenSim version, compile it the same way and add the version to the checks in `getJmpFastIkMex.m`.
+
+JMP uses the MATLAB/Java implementation when no MEX file matches the OpenSim version, on thread-based parallel pool workers (MATLAB does not allow MEX files there), or when the environment variable `NMSM_DISABLE_MEX` is `1` (`setenv("NMSM_DISABLE_MEX", "1")`; set it before the parallel pool starts, since workers copy the environment when they launch).
