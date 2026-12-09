@@ -30,11 +30,15 @@ function [c, ceq] = calcMuscleTendonNonLinearConstraints(values, ...
 
 ceq = [];
 values = makeMtpValuesAsStruct(values, primaryValues, isIncluded, inputs);
-modeledValues = calcMtpModeledValues(values, inputs, struct());
+% The constraints only use normalized fiber lengths, which depend only on
+% the optimal fiber length and tendon slack length scale factors.
+normalizedFiberLength = calcNormalizedMuscleFiberLengthsAndVelocities( ...
+    inputs, values.optimalFiberLengthScaleFactors, ...
+    values.tendonSlackLengthScaleFactors);
 softmaxlmtildaCon = log(sum(exp(500 * ...
-    (modeledValues.normalizedFiberLength - 1.3)), [1 3])) / 500; % max lmtilda less than 1.5
+    (normalizedFiberLength - 1.3)), [1 3])) / 500; % max lmtilda less than 1.5
 softminlmtildaCon = log(sum(exp(500 * (0.3 - ...
-    modeledValues.normalizedFiberLength)), [1 3])) / 500; % min lmtilda bigger than 0.3
+    normalizedFiberLength)), [1 3])) / 500; % min lmtilda bigger than 0.3
 % assign values to c matrix
 c =  [softmaxlmtildaCon, softminlmtildaCon];
 c(c<-1000) = -1;
