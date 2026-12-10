@@ -96,6 +96,14 @@ for i = 1 : length(params.costTerms)
                     cost = calcMuscleExcitationMinimizationCost( ...
                         synxModeledValues, inputs, costTerm);
                 end
+            case "negative_muscle_excitation_minimization"
+                if isfield(inputs, "synergyExtrapolation")
+                    cost = calcNegativeMuscleExcitationCost( ...
+                        synxModeledValues, costTerm);
+                else
+                    cost = calcNegativeMuscleExcitationCost( ...
+                        modeledValues, costTerm);
+                end
             case "grouped_normalized_fiber_length_similarity"
                 if isfield(inputs, "synergyExtrapolation")
                     cost = calcNormalizedFiberLengthGroupedSimilarityCost( ...

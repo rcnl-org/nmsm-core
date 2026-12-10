@@ -39,4 +39,13 @@ softminlmtildaCon = log(sum(exp(500 * (0.3 - ...
 c =  [softmaxlmtildaCon, softminlmtildaCon];
 c(c<-1000) = -1;
 c(c>1000) = 1;
+if isfield(inputs, "synergyExtrapolation") && valueOrAlternate( ...
+        inputs.synergyExtrapolation, "enforceNonnegativeExcitations", false)
+    % SynX excitations (scaled EMG plus residuals, and extrapolated
+    % excitations) must be nonnegative at every time point: -e <= 0
+    muscleExcitations = calcMuscleExcitationsSynX(inputs, ...
+        values.electromechanicalDelays, values.emgScaleFactors, ...
+        values.synergyWeights, inputs.synergyExtrapolation);
+    c = [c, -muscleExcitations(:)'];
+end
 end
