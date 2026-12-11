@@ -83,6 +83,16 @@ emgSplines = createEmgSignals(muscleExcitationsNoTDelay, ...
 % Interpolate Emg
 muscleExcitations = evaluateEmgSplines(experimentalData.emgTime, ...
     emgSplines, timeDelay);
+% Optionally limit the excitations that drive activation dynamics to
+% [0, 1] with a smooth saturation. muscleExcitationsNoTDelay is left
+% unsaturated so cost terms on it (muscle_excitation_minimization) still
+% have a gradient that pulls strongly negative excitations back; the
+% saturation's own gradient is about exp(sharpness * e), so it vanishes
+% once e is a few hundredths below zero.
+if valueOrAlternate(params, "useExcitationSaturation", false)
+    muscleExcitations = saturateMuscleExcitations(muscleExcitations, ...
+        valueOrAlternate(params, "excitationSaturationSharpness", 600));
+end
 % muscleExcitations = permute(muscleExcitations,[1 3 2]);
 end
 

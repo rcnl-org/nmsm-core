@@ -91,6 +91,13 @@ for trial = 1 : numTrials
 end
 muscleExcitations = horzcat(excitationColumns{:});
 muscleExcitationsNoTDelay = horzcat(noDelayColumns{:});
+% Same optional saturation as calcMuscleExcitationsSynX, on the delayed
+% excitations only
+if valueOrAlternate(synergyExtrapolation, "useExcitationSaturation", false)
+    muscleExcitations = saturateMuscleExcitations(muscleExcitations, ...
+        valueOrAlternate(synergyExtrapolation, ...
+        "excitationSaturationSharpness", 600));
+end
 end
 
 % Unmeasured excitations of each trial for each missing EMG channel,
