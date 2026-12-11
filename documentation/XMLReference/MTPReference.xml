@@ -361,5 +361,7 @@
 		<max_iterations>1000</max_iterations>
 		<!--*Optional* The number of allowed cost function calls for the fmincon optimization,  setting this lower can help cancel an optimization that won't converge.-->
 		<max_function_evaluations>100000000</max_function_evaluations>
+		<!--*Optional* Flag (true, false) indicating whether to use CasADi for exact gradient/Hessian computation. When true, fmincon uses the interior-point algorithm and CasADi must be on the MATLAB path. Default is false.-->
+		<use_casadi>false</use_casadi>
 	</MuscleTendonPersonalizationTool>
 </NMSMPipelineDocument>
