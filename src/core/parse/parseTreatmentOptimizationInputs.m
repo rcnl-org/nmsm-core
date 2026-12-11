@@ -132,14 +132,22 @@ inputs.useJerk = getBooleanLogicFromField( ...
     getFieldByNameOrAlternate(tree, 'use_joint_jerk_controls', false));
 inputs.useShadowFeet = getBooleanLogicFromField( ...
     getFieldByNameOrAlternate(tree, 'use_shadow_feet', false));
+inputs.coupleShadowFeetToes = getBooleanLogicFromField( ...
+    getFieldByNameOrAlternate(tree, 'couple_shadow_feet_toes', false));
 end
 
 % Shadow feet need contact surfaces. The shadow_foot_position and
 % shadow_foot_orientation path constraints are what keep the shadow feet
 % in the pose of the model's feet, so shadow feet require both. The
 % velocity terms are optional. Every shadow foot term requires shadow
-% feet.
+% feet. Coupling the shadow toes to the model's toes adds coordinate
+% couplers to the model, so it requires shadow feet (setupShadowFeet checks
+% that the couplers are enforced).
 function verifyShadowFeetSettings(inputs)
+if inputs.coupleShadowFeetToes && ~inputs.useShadowFeet
+    throw(MException('', "<couple_shadow_feet_toes> requires " + ...
+        "<use_shadow_feet>true</use_shadow_feet>."))
+end
 shadowFootTypes = ["shadow_foot_position", "shadow_foot_orientation", ...
     "shadow_foot_velocity", "shadow_foot_angular_velocity"];
 requiredTypes = shadowFootTypes(1 : 2);

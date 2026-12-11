@@ -46,6 +46,8 @@
 		<use_joint_jerk_controls>false</use_joint_jerk_controls>
 		<!--*Optional* Default is false. Prototype. Adds a shadow foot for each contact surface: a copy of the hindfoot and toes attached to ground with a 6 DOF joint. Ground reactions are calculated from the springs on the shadow feet and applied to the model's feet. Requires contact surfaces in the osimx file and enabled shadow_foot_position and shadow_foot_orientation path constraint terms; shadow_foot_velocity and shadow_foot_angular_velocity are optional. Shadow foot coordinates are added to the states automatically. They are left out of the other results files and written to <trial_name>_shadowFeetValidation.sto, next to the same pose of the model's feet.-->
 		<use_shadow_feet>false</use_shadow_feet>
+		<!--*Optional* Default is false. Only allowed when use_shadow_feet is true, and requires enforce_coordinate_couplers to be true. Adds a CoordinateCouplerConstraint to the shadow feet model that sets each shadow toe angle equal to the model's toe angle. The coupler is enforced like the model's other couplers, so the shadow toe coordinates are not states, and the toe angle is left out of the shadow_foot_orientation and shadow_foot_angular_velocity terms.-->
+		<couple_shadow_feet_toes>false</couple_shadow_feet_toes>
 		<check_field_spelling>true</check_field_spelling>
 		<RCNLTorqueController>
 			<!--Space separated list containing the coordinates controlled by the torque controller.-->
@@ -482,7 +484,7 @@
 				<max_error></max_error>
 				<min_error></min_error>
 			</RCNLConstraintTerm>
-			<!--Required when use_shadow_feet is true, and only allowed then. The three ground joint rotations and the toe angle (radians) of each shadow foot must match the orientation of the model's hindfoot and its toe angle within max_error and min_error.-->
+			<!--Required when use_shadow_feet is true, and only allowed then. The three ground joint rotations and the toe angle (radians) of each shadow foot must match the orientation of the model's hindfoot and its toe angle within max_error and min_error. With couple_shadow_feet_toes, the toe angle is set by its coupler instead, and only the rotations are constrained.-->
 			<RCNLConstraintTerm name="shadow_foot_orientation">
 				<is_enabled>true</is_enabled>
 				<type>shadow_foot_orientation</type>
@@ -496,7 +498,7 @@
 				<max_error></max_error>
 				<min_error></min_error>
 			</RCNLConstraintTerm>
-			<!--Optional, only allowed when use_shadow_feet is true. The speeds of the three ground joint rotations and of the toe angle (radians per second) of each shadow foot must match the rates of the model's hindfoot rotations and toe angle within max_error and min_error.-->
+			<!--Optional, only allowed when use_shadow_feet is true. The speeds of the three ground joint rotations and of the toe angle (radians per second) of each shadow foot must match the rates of the model's hindfoot rotations and toe angle within max_error and min_error. With couple_shadow_feet_toes, the toe angle rate is set by its coupler instead, and only the rotation rates are constrained.-->
 			<RCNLConstraintTerm name="shadow_foot_angular_velocity">
 				<is_enabled>true</is_enabled>
 				<type>shadow_foot_angular_velocity</type>

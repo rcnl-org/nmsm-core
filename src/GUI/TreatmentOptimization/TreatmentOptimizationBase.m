@@ -300,6 +300,7 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             "use_joint_jerk_controls"
             "normalize_cost_by_term_type"
             "use_shadow_feet"
+            "couple_shadow_feet_toes"
             "final_time_range"]
 
         % Text so that true/false reach getBooleanLogicFromField as the
@@ -315,6 +316,7 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             "0"
             "6"
             "1"
+            "false"
             "false"
             "false"
             "false"
@@ -339,12 +341,14 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             "boolean"
             "boolean"
             "boolean"
+            "boolean"
             "range"]
 
         % "" means every tool reads the setting. Only parseDesignSettings,
         % in parseDesignOptimizationSettingsTree, reads final_time_range.
         advancedSettingTools = ...
             [""
+            ""
             ""
             ""
             ""
@@ -2585,6 +2589,14 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
                 otherwise
                     [isValid, reason] = checkAdvancedSettingKindGui( ...
                         value, app.advancedSettingKinds(index));
+            end
+            % verifyShadowFeetSettings requires shadow feet for coupling
+            % their toes
+            if isValid && strcmp(app.advancedSettingNames(index), ...
+                    "couple_shadow_feet_toes") && ...
+                    strcmp(value, "true") && ~app.useShadowFeet()
+                isValid = false;
+                reason = "requires use_shadow_feet to be true";
             end
         end
 

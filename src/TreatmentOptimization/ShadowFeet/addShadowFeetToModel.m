@@ -9,11 +9,17 @@
 % independently of the rest of the model, and are kept in the same pose as
 % the model's feet with the shadow foot path constraints.
 %
+% When coupleToes is true, each shadow toe coordinate is tied to the
+% model's toe coordinate with a CoordinateCouplerConstraint (shadow toe
+% angle = model toe angle), named <shadow toe coordinate>_coupler.
+% Treatment Optimization enforces it like any other coupler in the model,
+% so the shadow toe coordinate is not a state.
+%
 % The new model is printed next to the original model with the suffix
 % "_shadowFeet". New bodies, joints, and coordinates are appended to the
 % end of their sets, so existing body indices are unchanged.
 %
-% (string, cell array of struct) -> (string, cell array of struct)
+% (string, cell array of struct, logical) -> (string, cell array of struct)
 % Adds shadow feet to the model and returns the new model file name
 
 % ----------------------------------------------------------------------- %
@@ -39,8 +45,11 @@
 % ----------------------------------------------------------------------- %
 
 function [shadowModelFileName, contactSurfaces] = ...
-    addShadowFeetToModel(modelFileName, contactSurfaces)
+    addShadowFeetToModel(modelFileName, contactSurfaces, coupleToes)
 import org.opensim.modeling.*
+if nargin < 3
+    coupleToes = false;
+end
 model = Model(modelFileName);
 model.finalizeConnections();
 for i = 1 : length(contactSurfaces)
@@ -71,6 +80,9 @@ for i = 1 : length(contactSurfaces)
         containers.Map({hindfootName, toesName}, ...
         {char(shadowHindfootName), char(shadowToesName)}), ...
         toesCoordinateName, shadowToesCoordinateName);
+    if coupleToes
+        addToesCoupler(model, toesCoordinateName, shadowToesCoordinateName);
+    end
     model.finalizeConnections();
     widenGroundJointRanges(model, groundCoordinateNames);
 
@@ -175,6 +187,23 @@ if ~isempty(customJoint)
     end
 end
 model.addJoint(joint);
+end
+
+% Shadow toe angle = model toe angle
+function addToesCoupler(model, toesCoordinateName, shadowToesCoordinateName)
+import org.opensim.modeling.*
+couplerName = char(shadowToesCoordinateName + "_coupler");
+assert(~model.getConstraintSet().contains(couplerName), "Shadow feet " + ...
+    "cannot be added because the model already has a constraint " + ...
+    "named " + couplerName)
+coupler = CoordinateCouplerConstraint();
+coupler.setName(couplerName);
+independentNames = ArrayStr();
+independentNames.append(char(toesCoordinateName));
+coupler.setIndependentCoordinateNames(independentNames);
+coupler.setDependentCoordinateName(char(shadowToesCoordinateName));
+coupler.setFunction(LinearFunction(1, 0));
+model.addConstraint(coupler);
 end
 
 function repointSocket(socket, bodyNameMap)

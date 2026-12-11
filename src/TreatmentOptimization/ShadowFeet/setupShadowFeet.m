@@ -10,6 +10,10 @@
 %      shadow_foot_orientation, shadow_foot_velocity, and
 %      shadow_foot_angular_velocity) into one term per shadow foot
 %      coordinate.
+% With <couple_shadow_feet_toes>, each shadow toe coordinate is tied to the
+% model's toe coordinate by a coordinate coupler added to the model.
+% makeKinematicConstraints enforces it with the model's other couplers, so
+% the shadow toe coordinates are not states and have no shadow foot terms.
 % Nothing is written except the model file with the shadow feet.
 %
 % (struct) -> (struct)
@@ -41,9 +45,15 @@ function inputs = setupShadowFeet(inputs)
 if ~valueOrAlternate(inputs, 'useShadowFeet', false)
     return
 end
+coupleToes = valueOrAlternate(inputs, 'coupleShadowFeetToes', false);
+if coupleToes && ~valueOrAlternate(inputs, 'enforceCoordinateCouplers', true)
+    throw(MException('', "<couple_shadow_feet_toes> requires " + ...
+        "<enforce_coordinate_couplers>true</enforce_coordinate_couplers>."))
+end
 originalModelFileName = inputs.modelFileName;
 [inputs.modelFileName, inputs.contactSurfaces] = ...
-    addShadowFeetToModel(originalModelFileName, inputs.contactSurfaces);
+    addShadowFeetToModel(originalModelFileName, inputs.contactSurfaces, ...
+    coupleToes);
 inputs.model = Model(inputs.modelFileName);
 
 for i = 1 : length(inputs.contactSurfaces)
@@ -71,9 +81,20 @@ inputs.initialJointAngles = [inputs.initialJointAngles, ...
 inputs.initialCoordinateNames = [ ...
     reshape(string(inputs.initialCoordinateNames), 1, []), shadowNames];
 
+% A coupled shadow toe coordinate is set from the model's toe coordinate,
+% so it cannot be a state
+shadowStateNames = shadowNames;
+if coupleToes
+    shadowToeNames = strings(1, length(inputs.contactSurfaces));
+    for i = 1 : length(inputs.contactSurfaces)
+        shadowToeNames(i) = ...
+            inputs.contactSurfaces{i}.shadowCoordinateNames(1);
+    end
+    shadowStateNames = shadowNames(~ismember(shadowNames, shadowToeNames));
+end
 inputs.statesCoordinateNames = [ ...
     reshape(string(inputs.statesCoordinateNames), 1, []), ...
-    shadowNames(~ismember(shadowNames, ...
+    shadowStateNames(~ismember(shadowStateNames, ...
     string(inputs.statesCoordinateNames)))];
 inputs.statesCoordinateIndices = zeros(size(inputs.statesCoordinateNames));
 for i = 1 : length(inputs.statesCoordinateNames)
@@ -112,7 +133,7 @@ inputs.inverseDynamicsOutputColumns = findNonShadowQColumns( ...
 
 inputs = removeInitialStateValues(inputs);
 inputs.path = splitShadowFootTerms(inputs.path, ...
-    inputs.contactSurfaces);
+    inputs.contactSurfaces, coupleToes);
 end
 
 % Simbody orders the generalized coordinates by mobilized body, then by
@@ -155,11 +176,15 @@ end
 % solvers expect. Components index contactSurfaces{i}.shadowCoordinateNames
 % (toe angle, three rotations, three translations): position covers the
 % translations, orientation the rotations and the toe angle, and the
-% velocity terms the speeds of the same coordinates.
-function newTerms = splitShadowFootTerms(terms, contactSurfaces)
+% velocity terms the speeds of the same coordinates. A coupled toe angle
+% always matches the model's, so it gets no terms.
+function newTerms = splitShadowFootTerms(terms, contactSurfaces, coupleToes)
 types = ["shadow_foot_position", "shadow_foot_orientation", ...
     "shadow_foot_velocity", "shadow_foot_angular_velocity"];
 components = {5 : 7, 1 : 4, 5 : 7, 1 : 4};
+if coupleToes
+    components = {5 : 7, 2 : 4, 5 : 7, 2 : 4};
+end
 isVelocity = [false, false, true, true];
 newTerms = {};
 for i = 1 : length(terms)
