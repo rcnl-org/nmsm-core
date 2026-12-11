@@ -225,6 +225,7 @@ classdef MTPBase < matlab.apps.AppBase
             "optimality_tolerance"
             "diff_min_change"
             "use_casadi"
+            "casadi_algorithm"
             "muscle_specific_electromechanical_delays"
             "initial_electromechanical_delay"
             "initial_activation_time_constant"
@@ -242,6 +243,7 @@ classdef MTPBase < matlab.apps.AppBase
             "1e-06"
             "0.0001"
             "false"
+            "auto"
             "true"
             "0.5"
             "1.5"
@@ -251,8 +253,10 @@ classdef MTPBase < matlab.apps.AppBase
             "1"]
 
         % The rule each row is checked against; see
-        % checkAdvancedSettingKindGui. Zero iterations or function
-        % evaluations stops the optimization immediately, which helps with
+        % checkAdvancedSettingKindGui, and advancedSettingProblem for
+        % casadiAlgorithm (auto, interior-point or sqp). Zero iterations
+        % or function evaluations stops the optimization immediately,
+        % which helps with
         % troubleshooting. The initial guesses that may be zero allow it
         % even where the default bounds do not, so a user who changes the
         % bounds in the code can start from zero.
@@ -265,6 +269,7 @@ classdef MTPBase < matlab.apps.AppBase
             "positive"
             "positive"
             "boolean"
+            "casadiAlgorithm"
             "boolean"
             "nonnegative"
             "nonnegative"
@@ -890,7 +895,9 @@ classdef MTPBase < matlab.apps.AppBase
                 % parseMtpInitialGuess reads
                 % muscle_specific_electromechanical_delays with a
                 % case-sensitive strcmp, so booleans are written lowercase
-                if app.advancedSettingKinds(i) == "boolean"
+                % (and casadi_algorithm, to match its documented values)
+                if any(app.advancedSettingKinds(i) == ...
+                        ["boolean", "casadiAlgorithm"])
                     value = lower(value);
                 end
                 settingsTree.(app.advancedSettingNames(i)) = value;
@@ -1366,6 +1373,14 @@ classdef MTPBase < matlab.apps.AppBase
         % States the rule a row breaks, if any. The reason states only the
         % rule; validateAdvancedSettings adds the setting name and default.
         function [isValid, reason] = advancedSettingProblem(app, index)
+            if app.advancedSettingKinds(index) == "casadiAlgorithm"
+                % The values computeMuscleTendonRoundOptimization accepts
+                isValid = any(strcmpi(strtrim( ...
+                    app.advancedSettingValues(index)), ...
+                    ["auto", "interior-point", "sqp"]));
+                reason = "must be auto, interior-point or sqp";
+                return
+            end
             [isValid, reason] = checkAdvancedSettingKindGui( ...
                 app.advancedSettingValues(index), ...
                 app.advancedSettingKinds(index));
@@ -1948,7 +1963,8 @@ classdef MTPBase < matlab.apps.AppBase
             index = event.Indices(1);
             value = strtrim(string(event.NewData));
             % Written lowercase on save, so any casing is accepted
-            if app.advancedSettingKinds(index) == "boolean"
+            if any(app.advancedSettingKinds(index) == ...
+                    ["boolean", "casadiAlgorithm"])
                 value = lower(value);
             end
             app.advancedSettingValues(index) = value;

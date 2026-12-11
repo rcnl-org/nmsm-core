@@ -38,11 +38,14 @@ end
     optimizerOptions, optimizerOptions.MaxIter, ...
     "Optimizing Muscle Tendon Personalization", app);
 if isfield(params, "useCasadi") && params.useCasadi
+    algorithm = chooseCasadiAlgorithm(params, inputs);
+    % sqp approximates the Hessian itself, so it is only built for
+    % interior-point
     derivatives = prepareMtpCasadiDerivatives(initialValues, ...
         primaryValues, isIncluded, lowerBounds, upperBounds, inputs, ...
-        params);
+        params, algorithm == "interior-point");
     optimizerOptions = applyCasadiOptimizerOptions(optimizerOptions, ...
-        derivatives);
+        derivatives, algorithm);
     costFunction = derivatives.costFcn;
     nonlinearConstraintFunction = derivatives.constraintFcn;
 else
@@ -57,22 +60,44 @@ optimizedValues = fmincon(costFunction, initialValues, A, b, [], [], ...
     optimizerOptions);
 end
 
+% casadi_algorithm: "interior-point" (exact Hessian), "sqp" (exact
+% gradients, quasi-Newton Hessian) or "auto". auto uses sqp with synergy
+% extrapolation and interior-point without it: on the tutorial data
+% interior-point stalls well short of the optimum with synergy
+% extrapolation (with or without the exact Hessian), while sqp reaches the
+% same optimum as the finite-difference run; without synergy extrapolation
+% both reach it and interior-point needs far fewer iterations.
+% (struct, struct) -> (string)
+function algorithm = chooseCasadiAlgorithm(params, inputs)
+algorithm = valueOrAlternate(params, "casadiAlgorithm", "auto");
+algorithm = lower(string(algorithm));
+if algorithm == "auto"
+    if isfield(inputs, "synergyExtrapolation")
+        algorithm = "sqp";
+    else
+        algorithm = "interior-point";
+    end
+end
+if ~any(algorithm == ["interior-point", "sqp"])
+    error(['MTP: casadi_algorithm must be auto, interior-point or ' ...
+        'sqp, not "%s".'], algorithm)
+end
+end
+
 % Exact derivatives from CasADi (see prepareMtpCasadiDerivatives), as in
 % NCP's computeNeuralControlOptimization. optimizerOptions is an optimset
 % struct, so the legacy option names are used.
 function optimizerOptions = applyCasadiOptimizerOptions(optimizerOptions, ...
-    derivatives)
-% interior-point is required to accept a user-supplied Hessian
-if ~strcmpi(optimizerOptions.Algorithm, 'interior-point')
-    fprintf(['MTP: use_casadi requires the interior-point algorithm ' ...
-        '(for exact Hessian support); overriding configured algorithm ' ...
-        '"%s".\n'], optimizerOptions.Algorithm);
-end
-optimizerOptions.Algorithm = 'interior-point';
+    derivatives, algorithm)
+fprintf('MTP: use_casadi with the %s algorithm.\n', algorithm);
+optimizerOptions.Algorithm = char(algorithm);
 optimizerOptions.GradObj = 'on';
 optimizerOptions.GradConstr = 'on';
-optimizerOptions.Hessian = 'user-supplied';
-optimizerOptions.HessFcn = derivatives.hessianFcn;
+if algorithm == "interior-point"
+    % interior-point is required to accept a user-supplied Hessian
+    optimizerOptions.Hessian = 'user-supplied';
+    optimizerOptions.HessFcn = derivatives.hessianFcn;
+end
 % UseParallel only affects finite-difference gradients
 optimizerOptions.UseParallel = false;
 end

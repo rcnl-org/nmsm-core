@@ -361,7 +361,9 @@
 		<max_iterations>1000</max_iterations>
 		<!--*Optional* The number of allowed cost function calls for the fmincon optimization,  setting this lower can help cancel an optimization that won't converge.-->
 		<max_function_evaluations>100000000</max_function_evaluations>
-		<!--*Optional* Flag (true, false) indicating whether to use CasADi for exact gradient/Hessian computation. When true, fmincon uses the interior-point algorithm and CasADi must be on the MATLAB path. Default is false.-->
+		<!--*Optional* Flag (true, false) indicating whether to use CasADi for exact derivatives instead of finite differences. CasADi must be on the MATLAB path. Default is false.-->
 		<use_casadi>false</use_casadi>
+		<!--*Optional* The fmincon algorithm used when use_casadi is true: interior-point (exact gradients and Hessian), sqp (exact gradients) or auto (sqp with synergy extrapolation, interior-point without it). Has no effect when use_casadi is false. Default is auto.-->
+		<casadi_algorithm>auto</casadi_algorithm>
 	</MuscleTendonPersonalizationTool>
 </NMSMPipelineDocument>

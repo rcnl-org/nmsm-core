@@ -176,6 +176,12 @@ if(isstruct(stepTolerance))
 end
 params.useCasadi = getBooleanLogicFromField(getFieldByNameOrAlternate( ...
     tree, 'use_casadi', false));
+params.casadiAlgorithm = lower(strtrim(string( ...
+    parseElementTextByNameOrAlternate(tree, 'casadi_algorithm', 'auto'))));
+% An empty element means the default
+if isempty(params.casadiAlgorithm) || strlength(params.casadiAlgorithm) == 0
+    params.casadiAlgorithm = "auto";
+end
 performMuscleTendonLengthInitialization = getFieldByNameOrError(tree, ...
     'MuscleTendonLengthInitialization').is_enabled;
 if(performMuscleTendonLengthInitialization.Text == "true")
