@@ -61,18 +61,22 @@ optimizedValues = fmincon(costFunction, initialValues, A, b, [], [], ...
 end
 
 % casadi_algorithm: "interior-point" (exact Hessian), "sqp" (exact
-% gradients, quasi-Newton Hessian) or "auto". auto uses sqp with synergy
-% extrapolation and interior-point without it: on the tutorial data
-% interior-point stalls well short of the optimum with synergy
-% extrapolation (with or without the exact Hessian), while sqp reaches the
-% same optimum as the finite-difference run; without synergy extrapolation
-% both reach it and interior-point needs far fewer iterations.
+% gradients, quasi-Newton Hessian) or "auto". auto uses interior-point
+% unless synergy extrapolation is enabled without excitation saturation.
+% Synergy extrapolation lets excitations go negative, and activation
+% dynamics clip the resulting neural activations at zero, so the problem
+% is not smooth: no algorithm reaches a first-order optimum (all stop on
+% step size), and interior-point stalls further from it than sqp. With
+% use_excitation_saturation the problem is smooth and interior-point with
+% the exact Hessian converges in far fewer iterations than sqp.
 % (struct, struct) -> (string)
 function algorithm = chooseCasadiAlgorithm(params, inputs)
 algorithm = valueOrAlternate(params, "casadiAlgorithm", "auto");
 algorithm = lower(string(algorithm));
 if algorithm == "auto"
-    if isfield(inputs, "synergyExtrapolation")
+    if isfield(inputs, "synergyExtrapolation") && ...
+            ~valueOrAlternate(inputs.synergyExtrapolation, ...
+            "useExcitationSaturation", false)
         algorithm = "sqp";
     else
         algorithm = "interior-point";

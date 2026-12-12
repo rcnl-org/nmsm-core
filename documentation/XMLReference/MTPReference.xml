@@ -140,6 +140,10 @@
 			<synergy_extrapolation_categorization>trial</synergy_extrapolation_categorization>
 			<!--Indicate categorization of variability for muscle activation residuals: task, trial, or subject, default to task.-->
 			<residual_categorization>task</residual_categorization>
+			<!--*Optional* Flag (true, false) indicating whether to smoothly limit the time-delayed muscle excitations to the range 0 to 1 before activation dynamics. This keeps synergy extrapolation from producing negative excitations and makes the problem smooth, which lets use_casadi use the interior-point algorithm. Default is false.-->
+			<use_excitation_saturation>false</use_excitation_saturation>
+			<!--*Optional* Positive number setting how sharply use_excitation_saturation limits excitations; larger values follow the unsaturated excitations more closely. Default is 600.-->
+			<excitation_saturation_sharpness>600</excitation_saturation_sharpness>
 			<!--Cost term set for the MuscleTendonLengthInitialization.-->
 			<RCNLCostTermSet>
 				<RCNLCostTerm>
@@ -363,7 +367,7 @@
 		<max_function_evaluations>100000000</max_function_evaluations>
 		<!--*Optional* Flag (true, false) indicating whether to use CasADi for exact derivatives instead of finite differences. CasADi must be on the MATLAB path. Default is false.-->
 		<use_casadi>false</use_casadi>
-		<!--*Optional* The fmincon algorithm used when use_casadi is true: interior-point (exact gradients and Hessian), sqp (exact gradients) or auto (sqp with synergy extrapolation, interior-point without it). Has no effect when use_casadi is false. Default is auto.-->
+		<!--*Optional* The fmincon algorithm used when use_casadi is true: interior-point (exact gradients and Hessian), sqp (exact gradients) or auto (sqp when synergy extrapolation is enabled without use_excitation_saturation, interior-point otherwise; synergy extrapolation without saturation is not smooth and interior-point stalls on it). Has no effect when use_casadi is false. Default is auto.-->
 		<casadi_algorithm>auto</casadi_algorithm>
 	</MuscleTendonPersonalizationTool>
 </NMSMPipelineDocument>
