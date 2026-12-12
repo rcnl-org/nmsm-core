@@ -16,7 +16,15 @@
 % NCP's calcCasadiMuscleJointMoments the force curves are part of the
 % graph.
 %
-% (struct, struct, struct) -> (struct, struct)
+% stageValues (optional) supplies the muscle activations and joint moments
+% instead of building them, as prepareMtpCasadiMappedDerivatives does when
+% they come from per-column Functions (makeCasadiMtpColumnFunctions):
+% fields muscleActivations and muscleJointMoments and, with synergy
+% extrapolation, synxMuscleActivations, synxMuscleJointMoments and
+% synxMuscleExcitationsNoTDelay. muscleExcitations is not returned then;
+% no cost term uses it.
+%
+% (struct, struct, struct, struct) -> (struct, struct)
 % returns the modeled values without and with synergy extrapolation
 
 % ----------------------------------------------------------------------- %
@@ -42,55 +50,44 @@
 % ----------------------------------------------------------------------- %
 
 function [modeledValues, synxModeledValues] = ...
-    calcCasadiMtpModeledValues(values, inputs, constants)
-fiberValues = calcFiberValues(values, inputs, constants);
+    calcCasadiMtpModeledValues(values, inputs, constants, stageValues)
+if nargin < 4
+    stageValues = struct();
+end
+fiberValues = calcCasadiMtpFiberValues(values, inputs, constants);
+maxForceCosPennation = reshape(inputs.maxIsometricForce, 1, []) .* ...
+    cos(reshape(inputs.pennationAngle, 1, []));
+fiberValues.passiveForce = repmat(maxForceCosPennation( ...
+    constants.muscleOfColumn), constants.numFrames, 1) .* ...
+    fiberValues.passiveForceMultiplier;
 modeledValues = fiberValues;
-modeledValues.muscleExcitations = calcDelayedEmgExcitations(values, ...
-    constants);
-modeledValues = addActivationsAndMoments(modeledValues, values, ...
-    inputs, constants);
+if isfield(stageValues, "muscleActivations")
+    modeledValues.muscleActivations = stageValues.muscleActivations;
+    modeledValues.muscleJointMoments = stageValues.muscleJointMoments;
+else
+    modeledValues.muscleExcitations = calcDelayedEmgExcitations( ...
+        values, constants);
+    modeledValues = addActivationsAndMoments(modeledValues, values, ...
+        inputs, constants);
+end
 synxModeledValues = struct();
 if constants.isSynX
     synxModeledValues = fiberValues;
-    [synxModeledValues.muscleExcitations, ...
-        synxModeledValues.muscleExcitationsNoTDelay] = ...
-        calcCasadiMuscleExcitationsSynX(values, inputs, constants);
-    synxModeledValues = addActivationsAndMoments(synxModeledValues, ...
-        values, inputs, constants);
+    if isfield(stageValues, "synxMuscleActivations")
+        synxModeledValues.muscleExcitationsNoTDelay = ...
+            stageValues.synxMuscleExcitationsNoTDelay;
+        synxModeledValues.muscleActivations = ...
+            stageValues.synxMuscleActivations;
+        synxModeledValues.muscleJointMoments = ...
+            stageValues.synxMuscleJointMoments;
+    else
+        [synxModeledValues.muscleExcitations, ...
+            synxModeledValues.muscleExcitationsNoTDelay] = ...
+            calcCasadiMuscleExcitationsSynX(values, inputs, constants);
+        synxModeledValues = addActivationsAndMoments( ...
+            synxModeledValues, values, inputs, constants);
+    end
 end
-end
-
-% Normalized fiber lengths and velocities (Meyer 2017 equations 2 and 3),
-% passive force, and the force-length and force-velocity multipliers the
-% joint moments use
-function fiberValues = calcFiberValues(values, inputs, constants)
-muscles = constants.muscleOfColumn;
-numFrames = constants.numFrames;
-optimalFiberLength = reshape(inputs.optimalFiberLength, 1, []);
-tendonSlackLength = reshape(inputs.tendonSlackLength, 1, []);
-cosPennation = cos(reshape(inputs.pennationAngle, 1, []));
-scaledOptimalFiberLength = optimalFiberLength .* ...
-    values.optimalFiberLengthScaleFactors;
-scaledTendonSlackLength = tendonSlackLength .* ...
-    values.tendonSlackLengthScaleFactors;
-lengthDenominator = scaledOptimalFiberLength .* cosPennation;
-velocityDenominator = inputs.vMaxFactor .* scaledOptimalFiberLength .* ...
-    cosPennation;
-fiberValues.normalizedFiberLength = (constants.muscleTendonLength - ...
-    repmat(scaledTendonSlackLength(muscles), numFrames, 1)) ./ ...
-    repmat(lengthDenominator(muscles), numFrames, 1);
-fiberValues.normalizedFiberVelocity = constants.muscleTendonVelocity ./ ...
-    repmat(velocityDenominator(muscles), numFrames, 1);
-maxForceCosPennation = reshape(inputs.maxIsometricForce, 1, []) .* ...
-    cosPennation;
-fiberValues.passiveForceMultiplier = passiveForceLengthCurve( ...
-    fiberValues.normalizedFiberLength);
-fiberValues.passiveForce = repmat(maxForceCosPennation(muscles), ...
-    numFrames, 1) .* fiberValues.passiveForceMultiplier;
-fiberValues.activeForceMultiplier = activeForceLengthCurve( ...
-    fiberValues.normalizedFiberLength);
-fiberValues.velocityForceMultiplier = forceVelocityCurve( ...
-    fiberValues.normalizedFiberVelocity);
 end
 
 % calcMuscleExcitations: the processed EMG delayed by the
@@ -118,63 +115,11 @@ end
 
 function modeledValues = addActivationsAndMoments(modeledValues, values, ...
     inputs, constants)
-neuralActivations = calcNeuralActivations2d( ...
+modeledValues.muscleActivations = calcCasadiMtpActivations( ...
     modeledValues.muscleExcitations, values.activationTimeConstants, ...
-    constants);
-modeledValues.muscleActivations = calcMuscleActivations2d( ...
-    neuralActivations, values.activationNonlinearityConstants, constants);
+    values.activationNonlinearityConstants, constants);
 modeledValues.muscleJointMoments = calcMuscleJointMoments2d( ...
     modeledValues, inputs, constants);
-end
-
-% calcNeuralActivations: Meyer 2017 equations 5 to 7, one frame at a time
-function neuralActivations = calcNeuralActivations2d(excitations, ...
-    activationTimeConstants, constants)
-muscles = constants.muscleOfColumn;
-activationTimeConstants = activationTimeConstants / 100;
-deactivationTimeConstants = 4 * activationTimeConstants;
-inverseDeactivationTimeConstants = 1 ./ deactivationTimeConstants;
-differenceOfTimeConstants = (1 ./ activationTimeConstants) - ...
-    inverseDeactivationTimeConstants;
-inverseDeactivationTimeConstants = inverseDeactivationTimeConstants( ...
-    muscles);
-differenceOfTimeConstants = differenceOfTimeConstants(muscles);
-twiceTimeInterval = 2 * constants.timeIntervalOfColumn;
-numEmgFrames = constants.numEmgFrames;
-frames = cell(numEmgFrames, 1);
-frames{1} = zeros(1, numel(muscles));
-frames{2} = zeros(1, numel(muscles));
-for j = 3 : numEmgFrames
-    excitation = excitations(j, :);
-    finiteDifferenceTimeConstants = twiceTimeInterval .* ...
-        (differenceOfTimeConstants .* excitation + ...
-        inverseDeactivationTimeConstants);
-    finiteDifferenceDenominator = finiteDifferenceTimeConstants + 3;
-    finiteDifferenceNumerator = finiteDifferenceTimeConstants .* ...
-        excitation + 4 * frames{j - 1} - frames{j - 2};
-    frames{j} = finiteDifferenceNumerator ./ finiteDifferenceDenominator;
-end
-neuralActivations = vertcat(frames{constants.numPaddingFrames + 1 : ...
-    numEmgFrames - constants.numPaddingFrames});
-% Remove negative neural activations
-if isa(neuralActivations, 'casadi.SX')
-    neuralActivations = fmax(neuralActivations, 0);
-else
-    neuralActivations = max(neuralActivations, 0);
-end
-end
-
-% calcMuscleActivations: Meyer 2017 equation 8
-function muscleActivations = calcMuscleActivations2d(neuralActivations, ...
-    activationNonlinearity, constants)
-g = [29.280183270562596 4.107869238218326 1.000004740962477 ...
-    -7.623282868703527 17.227022969058535 0.884220539986325];
-expandedActivationNonlinearity = repmat(activationNonlinearity( ...
-    constants.muscleOfColumn), size(neuralActivations, 1), 1);
-denominator = g(1) * (neuralActivations + g(6)) .^ g(5) + g(2);
-bracketed = (g(4) ./ denominator) + g(3);
-muscleActivations = (1 - expandedActivationNonlinearity) .* ...
-    neuralActivations + expandedActivationNonlinearity .* bracketed;
 end
 
 % calcMuscleJointMoments

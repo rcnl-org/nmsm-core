@@ -16,8 +16,14 @@
 % residual (every MTP cost term is a sum of squares), as in NCP; the result
 % is exact, not a Gauss-Newton approximation.
 %
+% computeMuscleTendonRoundOptimization uses
+% prepareMtpCasadiMappedDerivatives, which returns the same derivatives
+% from per-column Functions and sets up many times faster. This single
+% flat graph is kept as the reference it is checked against and as a
+% fallback.
+%
 % (Array of number, Cell, Array of boolean, Array of number,
-% Array of number, struct, struct) -> (struct)
+% Array of number, struct, struct, logical) -> (struct)
 
 % ----------------------------------------------------------------------- %
 % The NMSM Pipeline is a toolkit for model personalization and treatment  %
