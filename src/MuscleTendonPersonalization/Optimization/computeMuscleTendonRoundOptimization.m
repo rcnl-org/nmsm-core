@@ -45,7 +45,7 @@ if isfield(params, "useCasadi") && params.useCasadi
         primaryValues, isIncluded, lowerBounds, upperBounds, inputs, ...
         params, algorithm == "interior-point");
     optimizerOptions = applyCasadiOptimizerOptions(optimizerOptions, ...
-        derivatives, algorithm);
+        derivatives, algorithm, params);
     costFunction = derivatives.costFcn;
     nonlinearConstraintFunction = derivatives.constraintFcn;
 else
@@ -92,7 +92,7 @@ end
 % NCP's computeNeuralControlOptimization. optimizerOptions is an optimset
 % struct, so the legacy option names are used.
 function optimizerOptions = applyCasadiOptimizerOptions(optimizerOptions, ...
-    derivatives, algorithm)
+    derivatives, algorithm, params)
 fprintf('MTP: use_casadi with the %s algorithm.\n', algorithm);
 optimizerOptions.Algorithm = char(algorithm);
 optimizerOptions.GradObj = 'on';
@@ -101,6 +101,15 @@ if algorithm == "interior-point"
     % interior-point is required to accept a user-supplied Hessian
     optimizerOptions.Hessian = 'user-supplied';
     optimizerOptions.HessFcn = derivatives.hessianFcn;
+    % obj-and-constr scales by the gradients at the initial guess, which
+    % with synergy extrapolation sits on hundreds of active linear
+    % constraints. The objective is then scaled so far down that the
+    % barrier dominates the merit function: the cost rises by several
+    % times between iterations and the run hits the iteration limit.
+    % Unscaled, it converged on every case tried, in fewer iterations.
+    if ~isfield(params, "scaleProblem")
+        optimizerOptions.ScaleProblem = 'none';
+    end
 end
 % UseParallel only affects finite-difference gradients
 optimizerOptions.UseParallel = false;
