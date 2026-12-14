@@ -1,5 +1,63 @@
 # Changelog
 
+## v1.5.5 2026-xx-xx
+
+### Added
+- Added an MTP cost term called "grouped_activation_similarity" that penalizes magnitude and shape differences between modeled muscle activations within each <activation_muscle_groups> entry.
+- Added support for OpenSim 4.6.
+
+### Fixed
+- Fixed a bug causing JMP to ignore the final frame in a time range.
+- Fixed a bug causing the MTP grouped_normalized_muscle_fiber_length cost term to crash when the first <normalized_fiber_length_muscle_groups> entry has one muscle and a later entry has more than one.
+- Added clear error messages for settings files where every JMP or MTP task or every GCP contact surface is disabled, where MTP, NCP, GCP or Treatment Optimization has no results_directory (now required by every tool except JMP), where a coordinate_list or states_coordinate_list entry is not in the model or IK data, where an MTP EMG channel group is not in the EMG data, and where MTLI is given an unknown cost term.
+- Fixed a bug allowing a GCP ground reaction column missing from the GRF file to be parsed as NaN forces.
+- Fixed a bug causing NCP to crash when its settings file name is given as a character array.
+- Fixed a bug causing MTP and MTLI muscle group terms to compare the wrong muscles when a group list left out the first modeled muscle or the modeled muscles were not a continuous block of the model. A muscle in one of these groups that is not being modeled is now an error.
+- Fixed a bug causing the MTP minimum and maximum normalized fiber length cost terms to penalize a muscle's whole fiber length past the limit instead of only the amount past it.
+- Fixed a bug causing GCP to assign the wrong values to every design variable after the resting spring length when a task optimizes the resting spring length.
+- Fixed a bug causing the GCP force plate rotation design variable to have no effect.
+- Fixed a bug causing GCP tasks that do not optimize the electrical center shift or force plate rotation to ignore the values found by earlier tasks.
+- Fixed a bug causing GCP to crash when the neighbor_spring_constant cost term is used without a ground reaction moment cost term, or when the last task has no ground reaction moment cost term.
+- Fixed a bug causing synergy-driven Treatment Optimization to read muscle parameters (pennation angle, and any optimal fiber length, tendon slack length or max isometric force not in the osimx) from the wrong muscle when the modeled muscles are not the model's first muscles in order.
+- Fixed a bug causing the Design Optimization angular_momentum_minimization cost term to crash whenever enabled.
+- Fixed a bug preventing the built-in Design Optimization model functions (applyBeltSpeedParameter, applyMaxIsometricForceParameter, applyOptimalFiberLengthParameter, applyTendonSlackLengthParameter) from being used.
+- Fixed a bug causing Design Optimization user-defined parameters of the same type to overwrite each other.
+- Fixed a bug causing absolute metabolic cost goals to never compute the metabolic cost.
+- Fixed a bug causing synergy_vector_symmetry to compare the wrong weights when synergy groups have different numbers of muscles.
+- Fixed a bug causing data preprocessing to put muscle analysis files in the wrong trial folders when there are more than 9 trials.
+- Fixed a bug causing MTP and NCP to read _FiberLength.sto instead of _Length.sto.
+- Fixed a bug causing MTLI to fail when passive inverse dynamics columns end in _force.
+- Fixed a bug causing Treatment Optimization to save tracked positions, velocities and accelerations with the wrong time.
+- Fixed a bug causing NCP activation_tracking to compare the wrong muscles when the MTP results list muscles in a different order.
+- Fixed a bug causing NCP to copy MTLI muscle parameters to the wrong muscles when the synergy groups do not list muscles in model order.
+- Fixed a bug causing NCP to crash, or grouped_activations and grouped_fiber_lengths to use the wrong muscles, in some cases such as running NCP on the left leg only.
+- Added an error when a synergy name such as RightLeg_7 refers to a synergy that its group does not have.
+- Added an error when enforce_bilateral_symmetry is used with synergy groups that list mirrored muscles in different orders.
+- Added an error for an invalid <surrogate_model_polynomial_degree>.
+- Added an error when the MTLI passive_joint_moment cost term is used with passive trials that do not have 101 time points.
+- Fixed a bug causing the JMP marker error report to crash on OpenSim 4.5.2 and later.
+- Fixed a bug causing GCP to crash when nmsm-core is installed in a folder whose name does not contain nmsm-core.
+
+### Changed
+- Surrogate model creation is faster and no longer uses eval.
+- On OpenSim 4.6, GCP uses a single-thread point kinematics MEX file, so the parallel workers no longer compete for cores.
+
+## v.1.5.4 2026-09-12
+
+### Added
+- Added an electromechanical delay deviations term to MTP called "electromechanical_delay"
+- Changed MTP saving function to save activation time constants and electromechanical delays in units of seconds instead of the units that the optimizer used.
+- Added new NCP cost terms muscle_activation_minimization and synergy_activation_minimization
+- Added a progress bar to NCP, and now allow graceful premature canceling of NCP optimizations
+
+### Fixed
+- Fixed bug causing incorrect files to be parsed based on their prefix
+- Fixed bug causing muscle-tendon lengths and velocities to not be parsed correctly
+
+## Changed
+- Made significant speed ups to NCP
+
+
 ## v.1.5.3 - 2026-02-27
 
 ### Fixed
@@ -34,26 +92,26 @@
 - All tools now check whether the project file is opened and throw a useful error message if it is not opened.
 - The project file now has a startup script that checks the installation status of GPOPS-II and OpenSim.
 - Created `plotJmpResultsFromSettingsFile()` to be in line with plotting functions for other tools.
-- Muscle-Tendon Personalization now saves total, passive, and active muscle forces, along with tendon forces. 
+- Muscle-Tendon Personalization now saves total, passive, and active muscle forces, along with tendon forces.
 - `plotMtpResultsFromSettingsFile()` now plots total, passive, and active muscle forces.
 - Treatment Optimization plotting functions have optional arguments `columnsToUse`, `columnNames`, `legend`, `displayRmse`, and `figureGridSize`.
-- `plotTreatmentOptimizationJointAngles()` and `plotTreatmentOptimizationJointVelocities()` have optional argument `useRadians`. 
+- `plotTreatmentOptimizationJointAngles()` and `plotTreatmentOptimizationJointVelocities()` have optional argument `useRadians`.
 - Treatment Optimization has new cost and constraint terms for `synergy_vector_symmetry`.
 - Treatment Optimization has an additional new cost term: `generalized_speed_minimization`.
-- Function arguments have autocomplete for main tool functions and plotting functions. 
-- Main body MTP added cost terms for minimum and maximum normalized fiber length values. 
-- plotNcpResultsFromSettingsFile() allows an optional argument for a different results directory than the one in the settings file.  
+- Function arguments have autocomplete for main tool functions and plotting functions.
+- Main body MTP added cost terms for minimum and maximum normalized fiber length values.
+- plotNcpResultsFromSettingsFile() allows an optional argument for a different results directory than the one in the settings file.
 
 ### Fixed
-- `plotJmpResultsFromSettingsFile()` now checks for markers in the settings file that are not in the marker file. 
+- `plotJmpResultsFromSettingsFile()` now checks for markers in the settings file that are not in the marker file.
 - Joint Model Personalization GUI now correctly has orientation bounds in radians instead of degrees.
 - Fixed a bug that could prevent Ground Contact Personalization from starting on Windows
-- MTP plotting now displays electromechanical delay in units of seconds. 
+- MTP plotting now displays electromechanical delay in units of seconds.
 
 ### Changed
-- `getPlottingParams()` sets the default plot color to `"default"` for compatibility with Matlab 2025a dark mode. 
-- The `muscle_activation_minimization` cost term in Treatment Optimization allows users to specify the exponent to raise activations to minimize to using `<exponent>`. Default is 2. 
-- GCP output file names now specify gcp_modeled for quantities as modeled by GCP, and gcp_adjusted for experimental forceplate quantities adjusted by GCP. 
+- `getPlottingParams()` sets the default plot color to `"default"` for compatibility with Matlab 2025a dark mode.
+- The `muscle_activation_minimization` cost term in Treatment Optimization allows users to specify the exponent to raise activations to minimize to using `<exponent>`. Default is 2.
+- GCP output file names now specify gcp_modeled for quantities as modeled by GCP, and gcp_adjusted for experimental forceplate quantities adjusted by GCP.
 - Changed active force length and force velocity curve parameters to be consistent with OpenSim.
 
 
@@ -62,18 +120,18 @@
 ### Added
 - The Joint Model Personalization GUI tool now allows for selection of markers to be used in a task.
 - The Treatment Optimization GUIs now allow for the trial prefix to be specified in the tool.
-- The `muscle_activation_tracking` cost term supports a `<scale_factor>` to track scaled versions of previous muscle activations. 
-- New Treatment Optimization cost term `synergy_vector_symmetry` keeps two synergy vectors weights' similar. 
+- The `muscle_activation_tracking` cost term supports a `<scale_factor>` to track scaled versions of previous muscle activations.
+- New Treatment Optimization cost term `synergy_vector_symmetry` keeps two synergy vectors weights' similar.
 - New Treatment Optimization constraint terms: `muscle_activation_deviation`, `muscle_activation_value`, `controller_deviation`, `controller_value`
-- The Treatment Optimization `<synergy_normalization_method>` can be set to `none` to retain input synergy magnitudes. 
+- The Treatment Optimization `<synergy_normalization_method>` can be set to `none` to retain input synergy magnitudes.
 
 
 ### Fixed
-- Bugs related to parsing EMG column names from files with inconsistent ordering have been fixed for Muscle Tendon Personalization. 
+- Bugs related to parsing EMG column names from files with inconsistent ordering have been fixed for Muscle Tendon Personalization.
 
 
 ### Changed
-- Metabolic cost calculation has been revised for consistency with previously published research. 
+- Metabolic cost calculation has been revised for consistency with previously published research.
 
 
 ## v1.4.2 - 2025-06-06
@@ -92,7 +150,7 @@
 
 ### Added
 - Treatment Optimization joint positions and velocities may be plotted in degrees or radians (`useRadians=0` for degrees, `1` for radians).
-- `IntegratedQuantitiesPreviewTool()` can read a Design Optimization settings file and display initial values for integrated quantities (metabolic cost, propulsive/braking impulse) that are otherwise difficult to estimate. 
+- `IntegratedQuantitiesPreviewTool()` can read a Design Optimization settings file and display initial values for integrated quantities (metabolic cost, propulsive/braking impulse) that are otherwise difficult to estimate.
 
 
 ### Fixed
@@ -196,8 +254,8 @@
 	- Missing intial guess values will be copied from tracked quantities, and missing quantities to track will be copied from initial guess data if available
 - TO states and controls can optionally have minimum search bounds set in addition to search scale factors
 	- Fields ending in `scale_factor` have an equivalent `minimum_range`
-- TO cost calculations can be normalized within individual cost term types instead of by the total number of cost terms by setting the optional `<normalize_cost_by_term_type>` to true 
-- New TO cost terms: 
+- TO cost calculations can be normalized within individual cost term types instead of by the total number of cost terms by setting the optional `<normalize_cost_by_term_type>` to true
+- New TO cost terms:
 	- Controller shape tracking
 	- Controller minimization
 	- Scaled controller tracking
@@ -262,7 +320,7 @@
 - Synergy-driven Treatment Optimization can optionally adjust synergy vectors
 - Synergy-driven Treatment Optimization tools automatically create surrogate polynomial muscle models instead of requiring a separate tool
 - Design Optimization can solve open/free final time problems
-- New Treatment Optimization cost terms: 
+- New Treatment Optimization cost terms:
 	- Marker position tracking
 	- Joint power minimization
 	- Joint energy generation goal
@@ -275,7 +333,7 @@
 	- Relative walking speed goal
 	- Relative metabolic cost per time
 	- Relative metabolic cost per distance traveled
-- New Treatment Optimization constraint terms: 
+- New Treatment Optimization constraint terms:
 	- Initial state position
 	- Limit muscle activation
 	- Limit normalized fiber Length

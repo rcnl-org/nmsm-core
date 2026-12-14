@@ -57,6 +57,9 @@ for i = 1 : length(params.costTerms)
                     inputs, costTerm);
             case "emg_scale_factor"
                 cost = calcEmgScaleFactorDevationCost(values, costTerm);
+            case "electromechanical_delay"
+                cost = calcElectromechanicalDelayDeviationCost(values, ...
+                    inputs, costTerm);
             case "normalized_muscle_fiber_length"
                 if isfield(inputs, "synergyExtrapolation")
                     cost = calcNormalizedFiberLengthDeviationCost( ...
@@ -93,6 +96,14 @@ for i = 1 : length(params.costTerms)
                         synxModeledValues, inputs, costTerm);
                 else
                     cost = calcNormalizedFiberLengthGroupedSimilarityCost( ...
+                        modeledValues, inputs, costTerm);
+                end
+            case "grouped_activation_similarity"
+                if isfield(inputs, "synergyExtrapolation")
+                    cost = calcActivationSimilarityCost( ...
+                        synxModeledValues, inputs, costTerm);
+                else
+                    cost = calcActivationSimilarityCost( ...
                         modeledValues, inputs, costTerm);
                 end
             case "grouped_emg_scale_factor"
