@@ -61,6 +61,14 @@
 		Description: Smallest amount added above and below each tracked joint acceleration when bounding the acceleration controls. For each coordinate, the largest of joint_acceleration_range_scale_factor or joint_acceleration_minimum_range is used.
 		Default: 0-->
 		<joint_acceleration_minimum_range>0</joint_acceleration_minimum_range>
+		<!--*Optional* Boolean
+		Description: Limits the position bounds of each state coordinate that is clamped in the model to the coordinate's range, so the optimized motion stays inside it. A warning is given when the tracked or initial guess data leave a clamped range.
+		Default: true-->
+		<enforce_coordinate_ranges>true</enforce_coordinate_ranges>
+		<!--*Optional* Boolean
+		Description: Enforces the model's CoordinateCouplerConstraints. Each dependent coordinate is set from its independent coordinate at every evaluation, and its inverse dynamics and muscle loads are added to the independent coordinate. Dependent coordinates must be in the IK data and must not be in <states_coordinate_list>; couplers with more than one independent coordinate are not supported.
+		Default: true-->
+		<enforce_coordinate_couplers>true</enforce_coordinate_couplers>
 		<!--*Optional* List of 2 doubles
 		Description: Minimum and maximum final time, in seconds. Only valid for Design Optimization
 		Default: empty, the final time is held at the tracked trial duration.-->
