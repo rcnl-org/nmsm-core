@@ -90,7 +90,7 @@ end
 end
 
 % Limits the position bounds to the clamped coordinate ranges found by
-% makeCoordinateRanges.
+% makeKinematicConstraints.
 function [minPositions, maxPositions] = applyCoordinateRanges(inputs, ...
     minPositions, maxPositions)
 if ~isfield(inputs, "statesCoordinateRangeMin")
