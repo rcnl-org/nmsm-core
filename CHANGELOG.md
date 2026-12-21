@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Treatment Optimization now enforces the model's kinematic constraints: clamped coordinate ranges limit the position bounds of state coordinates, and CoordinateCouplerConstraints set each coupled coordinate from its independent coordinate, whose inverse dynamics loads then include the coupled coordinate's. Both are on by default and can be turned off with <enforce_coordinate_ranges> and <enforce_coordinate_couplers>; a coupled coordinate in <states_coordinate_list>, <surrogate_model_coordinate_list> or a torque controller's <coordinate_list> is now an error.
+
+
 ## v.1.5.2 - 2026-01-26
 
 ### Added

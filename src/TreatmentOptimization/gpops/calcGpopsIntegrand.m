@@ -30,12 +30,19 @@
 function [integrand, inputs] = calcGpopsIntegrand(values, ...
     modeledValues, inputs)
 persistent costTermCalculations, persistent allowedTypes;
+% Terms updated with cached indices are kept between calls (see
+% haveSameTerms)
+persistent cachedCostTerms
 if isempty(allowedTypes)
     [costTermCalculations, allowedTypes] = ...
         generateCostTermStruct("continuous", inputs.controllerTypes, inputs.toolName);
 end
+if haveSameTerms(cachedCostTerms, inputs.costTerms)
+    inputs.costTerms = cachedCostTerms;
+end
 [integrand, inputs] = calcTreatmentOptimizationCost( ...
     costTermCalculations, allowedTypes, values, modeledValues, inputs);
+cachedCostTerms = inputs.costTerms;
 integrand = integrand ./ inputs.continuousMaxAllowableError;
 integrand = integrand .^ 2;
 end

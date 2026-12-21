@@ -32,8 +32,12 @@ targetLabels = string(targetLabels);
 indices = zeros(size(targetLabels));
 for i = 1 : length(indices)
     tempIndex = find(strcmp(dataLabels, targetLabels(i)));
-    assert(~isempty(tempIndex), strcat(targetLabels(i), " is not in ", ...
-        "the <states_coordinate_list> or a muscle name"));
+    if isempty(tempIndex)
+        % The message is only built when needed; strcat is slow enough to
+        % matter when this runs for every term on every call
+        error(strcat(targetLabels(i), " is not in ", ...
+            "the <states_coordinate_list> or a muscle name"));
+    end
     indices(i) = tempIndex;
 end
 end
