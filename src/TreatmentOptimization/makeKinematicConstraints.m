@@ -41,6 +41,7 @@ inputs.coordinateCouplers = {};
 if valueOrAlternate(inputs, 'enforceCoordinateCouplers', true)
     inputs.coordinateCouplers = makeCoordinateCouplers(inputs);
     inputs = applyCouplersToTrackedData(inputs);
+    warnOnTorqueControlledDependents(inputs);
 end
 inputs = findStatesCoordinateRanges(inputs);
 if valueOrAlternate(inputs, 'enforceCoordinateRanges', true)
@@ -235,6 +236,32 @@ end
 inputs.experimentalJointMoments = foldCoupledLoads( ...
     inputs.experimentalJointMoments, inputs.coordinateCouplers, ...
     inputs.experimentalJointAngles, "inverseDynamics");
+end
+
+% A dependent coordinate's load is carried by its independent coordinate,
+% so its folded tracked load is 0 and a torque control on it would have
+% zero-width bounds.
+function warnOnTorqueControlledDependents(inputs)
+torqueNames = string(valueOrAlternate(inputs, ...
+    'torqueControllerCoordinateNames', strings(0)));
+warned = strings(0);
+for i = 1 : length(inputs.coordinateCouplers)
+    coupler = inputs.coordinateCouplers{i};
+    if ~any(torqueNames == coupler.dependentCoordinate) || ...
+            any(warned == coupler.dependentCoordinate)
+        continue
+    end
+    warned(end + 1) = coupler.dependentCoordinate;
+    warning("KinematicConstraints:TorqueControlledDependent", ...
+        "Coordinate %s is torque controlled, but it is set from %s " + ...
+        "by the model's coordinate coupler %s, so its load is " + ...
+        "carried by %s and its torque control has zero-width " + ...
+        "bounds. Remove it from the torque controller's " + ...
+        "<coordinate_list>, or set <enforce_coordinate_couplers> " + ...
+        "to false.", coupler.dependentCoordinate, ...
+        coupler.independentCoordinate, coupler.name, ...
+        coupler.independentCoordinate)
+end
 end
 
 function inputs = findStatesCoordinateRanges(inputs)
