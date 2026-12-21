@@ -53,6 +53,7 @@ end
 
 function couplers = makeCoordinateCouplers(inputs)
 couplers = {};
+osimCouplers = {};
 constraintSet = inputs.model.getConstraintSet();
 for i = 0 : constraintSet.getSize() - 1
     constraint = constraintSet.get(i);
@@ -69,7 +70,20 @@ for i = 0 : constraintSet.getSize() - 1
     end
     if coupler.get_isEnforced()
         couplers{end + 1} = makeCoordinateCoupler(inputs, coupler);
+        osimCouplers{end + 1} = coupler;
     end
+end
+if isempty(couplers)
+    return
+end
+[couplers, order] = sortCoordinateCouplers(couplers);
+osimCouplers = osimCouplers(order);
+% Upstream couplers are applied to the angles first, so a coupler whose
+% independent coordinate is itself coupled is fit over its coupled values
+for i = 1 : length(couplers)
+    couplers{i} = fitCoordinateCoupler(inputs, couplers{i}, ...
+        osimCouplers{i});
+    inputs = applyCouplerToTrackedAngles(inputs, couplers{i});
 end
 end
 
@@ -99,6 +113,17 @@ if any(strcmp(inputs.statesCoordinateNames, coupler.dependentCoordinate))
         "set <enforce_coordinate_couplers> to false."))
 end
 
+[coupler.dependentLoadIndex, coupler.independentLoadIndex] = ...
+    findCoupledLoadIndices(coupler, ...
+    erase(erase(string(inputs.inverseDynamicsMomentLabels), ...
+    "_moment"), "_force"), "inverse dynamics loads");
+[coupler.dependentMuscleIndex, coupler.independentMuscleIndex] = ...
+    findCoupledLoadIndices(coupler, string(valueOrAlternate(inputs, ...
+    'surrogateModelCoordinateNames', strings(0))), ...
+    "<surrogate_model_coordinate_list>");
+end
+
+function coupler = fitCoordinateCoupler(inputs, coupler, osimCoupler)
 scaleFactor = org.opensim.modeling.PropertyHelper.getValueDouble( ...
     osimCoupler.getPropertyByName('scale_factor'));
 [coefficients, coupler.center, coupler.width] = fitCouplerFunction( ...
@@ -111,15 +136,66 @@ for order = 1 : 3
     coupler.coefficients{order + 1} = ...
         polyder(coupler.coefficients{order}) / coupler.width;
 end
+end
 
-[coupler.dependentLoadIndex, coupler.independentLoadIndex] = ...
-    findCoupledLoadIndices(coupler, ...
-    erase(erase(string(inputs.inverseDynamicsMomentLabels), ...
-    "_moment"), "_force"), "inverse dynamics loads");
-[coupler.dependentMuscleIndex, coupler.independentMuscleIndex] = ...
-    findCoupledLoadIndices(coupler, string(valueOrAlternate(inputs, ...
-    'surrogateModelCoordinateNames', strings(0))), ...
-    "<surrogate_model_coordinate_list>");
+% Sorts the couplers so each comes after the coupler that sets its
+% independent coordinate. coupler.level is its place in a chain (0 if its
+% independent coordinate is not coupled); couplers of one level keep the
+% model's order. Positions are set in this order, and loads are folded
+% from the highest level down (foldCoupledLoads).
+function [couplers, order] = sortCoordinateCouplers(couplers)
+dependents = cellfun(@(coupler) coupler.dependentIndex, couplers);
+independents = cellfun(@(coupler) coupler.independentIndex, couplers);
+names = string(cellfun(@(coupler) coupler.name, couplers, ...
+    "UniformOutput", false));
+upstream = zeros(size(couplers));
+for i = 1 : length(couplers)
+    setters = find(dependents == dependents(i));
+    if length(setters) > 1
+        throw(MException("KinematicConstraints:DuplicateDependent", ...
+            "Coordinate " + couplers{i}.dependentCoordinate + " is " + ...
+            "set by more than one of the model's coordinate " + ...
+            "couplers (" + strjoin(names(setters), ", ") + "). " + ...
+            "Keep only one, or set <enforce_coordinate_couplers> " + ...
+            "to false."))
+    end
+    setter = find(dependents == independents(i), 1);
+    if ~isempty(setter)
+        upstream(i) = setter;
+    end
+end
+levels = zeros(size(couplers));
+for i = 1 : length(couplers)
+    j = i;
+    while upstream(j) > 0
+        j = upstream(j);
+        levels(i) = levels(i) + 1;
+        if levels(i) >= length(couplers)
+            throwCouplerCycle(names, upstream, j)
+        end
+    end
+end
+[~, order] = sort(levels);
+couplers = couplers(order);
+for i = 1 : length(couplers)
+    couplers{i}.level = levels(order(i));
+end
+end
+
+% Coupler j is in the cycle, found by following the upstream couplers.
+function throwCouplerCycle(names, upstream, j)
+cycle = names(j);
+k = upstream(j);
+while k ~= j
+    cycle(end + 1) = names(k);
+    k = upstream(k);
+end
+throw(MException("KinematicConstraints:CouplerCycle", ...
+    "The model's coordinate couplers " + strjoin(flip(cycle), ", ") + ...
+    " form a cycle, each setting the independent coordinate of " + ...
+    "the next, which Treatment Optimization does not support. Set " + ...
+    "<enforce_coordinate_couplers> to false to ignore the model's " + ...
+    "couplers."))
 end
 
 function index = findCoupledCoordinateIndex(inputs, coordinate, couplerName)
@@ -218,23 +294,27 @@ end
 % loads are folded the same way as the modeled loads.
 function inputs = applyCouplersToTrackedData(inputs)
 for i = 1 : length(inputs.coordinateCouplers)
-    coupler = inputs.coordinateCouplers{i};
-    inputs.experimentalJointAngles(:, coupler.dependentIndex) = ...
-        evaluateCouplerFunction(coupler, ...
-        inputs.experimentalJointAngles(:, coupler.independentIndex), 0);
-    dependentIndex = find(strcmp(inputs.initialCoordinateNames, ...
-        coupler.dependentCoordinate), 1);
-    independentIndex = find(strcmp(inputs.initialCoordinateNames, ...
-        coupler.independentCoordinate), 1);
-    if ~isempty(dependentIndex) && ~isempty(independentIndex)
-        inputs.initialJointAngles(:, dependentIndex) = ...
-            evaluateCouplerFunction(coupler, ...
-            inputs.initialJointAngles(:, independentIndex), 0);
-    end
+    inputs = applyCouplerToTrackedAngles(inputs, ...
+        inputs.coordinateCouplers{i});
 end
 inputs.experimentalJointMoments = foldCoupledLoads( ...
     inputs.experimentalJointMoments, inputs.coordinateCouplers, ...
     inputs.experimentalJointAngles, "inverseDynamics");
+end
+
+function inputs = applyCouplerToTrackedAngles(inputs, coupler)
+inputs.experimentalJointAngles(:, coupler.dependentIndex) = ...
+    evaluateCouplerFunction(coupler, ...
+    inputs.experimentalJointAngles(:, coupler.independentIndex), 0);
+dependentIndex = find(strcmp(inputs.initialCoordinateNames, ...
+    coupler.dependentCoordinate), 1);
+independentIndex = find(strcmp(inputs.initialCoordinateNames, ...
+    coupler.independentCoordinate), 1);
+if ~isempty(dependentIndex) && ~isempty(independentIndex)
+    inputs.initialJointAngles(:, dependentIndex) = ...
+        evaluateCouplerFunction(coupler, ...
+        inputs.initialJointAngles(:, independentIndex), 0);
+end
 end
 
 function inputs = findStatesCoordinateRanges(inputs)

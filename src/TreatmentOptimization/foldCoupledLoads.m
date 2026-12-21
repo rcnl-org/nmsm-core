@@ -34,7 +34,10 @@
 % ----------------------------------------------------------------------- %
 
 function loads = foldCoupledLoads(loads, couplers, positions, loadType)
-for i = 1 : length(couplers)
+% In a chain, downstream couplers are folded first, so the load reaches the
+% first independent coordinate. Couplers of one level keep their order.
+[~, order] = sort(-cellfun(@(coupler) coupler.level, couplers));
+for i = order(:)'
     coupler = couplers{i};
     if loadType == "muscle"
         dependentIndex = coupler.dependentMuscleIndex;
