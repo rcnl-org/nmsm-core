@@ -117,7 +117,9 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
         CostTermComponentListEditButton  matlab.ui.control.Button
         CostTermComponentListTextArea   matlab.ui.control.TextArea
         ComponentListTextAreaLabel      matlab.ui.control.Label
-        CostTermTypeDropDown            matlab.ui.control.DropDown
+        CostTermTypeField               matlab.ui.control.EditField
+        CostTermTypeButton              matlab.ui.control.Button
+        CostTermTypeList                matlab.ui.control.ListBox
         CostTermTypeDropDownLabel       matlab.ui.control.Label
         CostTermsListTable              matlab.ui.control.Table
         ConstraintTermsTab              matlab.ui.container.Tab
@@ -128,7 +130,9 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
         ConstraintTermComponentListEditButton  matlab.ui.control.Button
         ConstraintTermComponentListTextArea  matlab.ui.control.TextArea
         ConstraintTermComponentListTextAreaLabel    matlab.ui.control.Label
-        ConstraintTermTypeDropDown      matlab.ui.control.DropDown
+        ConstraintTermTypeField         matlab.ui.control.EditField
+        ConstraintTermTypeButton        matlab.ui.control.Button
+        ConstraintTermTypeList          matlab.ui.control.ListBox
         ConstraintTermTypeDropDownLabel  matlab.ui.control.Label
         MiscellaneousConstraintTermParametersStatus  matlab.ui.control.Image
         MiscellaneousConstraintTermParametersLabel  matlab.ui.control.Label
@@ -654,9 +658,9 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
         function selectedToolListenerFunction(app)
             app.ToolSelectionDropDown.Value = app.selected_tool;
             % The set of valid term types depends on the tool
-            app.refreshCostTermTypeItems();
+            app.resetTermTypeCombo("cost");
             app.validateCostTerms();
-            app.refreshConstraintTermTypeItems();
+            app.resetTermTypeCombo("constraint");
             app.validateConstraintTerms();
             % final_time_range is only read by Design Optimization, so the
             % advanced table gains and loses that row with the tool
@@ -911,9 +915,9 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             % The coordinate list is only required while the controller is on
             app.validateTorqueCoordinateList();
             % The set of valid term types depends on the controllers
-            app.refreshCostTermTypeItems();
+            app.resetTermTypeCombo("cost");
             app.validateCostTerms();
-            app.refreshConstraintTermTypeItems();
+            app.resetTermTypeCombo("constraint");
             app.validateConstraintTerms();
             app.updateTabControls();
         end
@@ -935,9 +939,9 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             % Synergy controls run off the surrogate model
             app.validateSurrogateCoordinateList();
             app.validateSurrogateDataDirectory();
-            app.refreshCostTermTypeItems();
+            app.resetTermTypeCombo("cost");
             app.validateCostTerms();
-            app.refreshConstraintTermTypeItems();
+            app.resetTermTypeCombo("constraint");
             app.validateConstraintTerms();
             app.updateTabControls();
         end
@@ -962,9 +966,9 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             app.validateMuscleList();
             app.validateSurrogateCoordinateList();
             app.validateSurrogateDataDirectory();
-            app.refreshCostTermTypeItems();
+            app.resetTermTypeCombo("cost");
             app.validateCostTerms();
-            app.refreshConstraintTermTypeItems();
+            app.resetTermTypeCombo("constraint");
             app.validateConstraintTerms();
             app.updateTabControls();
         end
@@ -1924,20 +1928,14 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
         % Loads the selected term into the detail widgets on the right
         function showSelectedCostTerm(app)
             costTerm = app.selectedCostTerm();
+            app.resetTermTypeCombo("cost");
             if isempty(costTerm)
-                % Clearing Items also clears Value; assigning an empty
-                % Value on its own is rejected once Items is populated
-                app.CostTermTypeDropDown.Items = {};
                 app.CostTermComponentListTextArea.Value = '';
                 app.refreshMiscCostParameterTable();
                 app.setCostTermDetailsEnabled(false, false, false);
                 setGuiFieldStatus([], app.CostTermComponentListStatus, ...
                     "none");
                 return
-            end
-            app.refreshCostTermTypeItems();
-            if any(strcmp(app.CostTermTypeDropDown.Items, costTerm.type))
-                app.CostTermTypeDropDown.Value = char(costTerm.type);
             end
             app.CostTermComponentListTextArea.Value = ...
                 strjoin(costTerm.componentList, ", ");
@@ -1997,16 +1995,211 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
                 app.MiscellaneousCostTermParametersStatus);
         end
 
-        function refreshCostTermTypeItems(app)
+        % The types a cost term may take. A loaded term keeps its type on
+        % offer even if the current controller selection would not.
+        function types = costTermTypeChoices(app)
             types = app.availableCostTermTypes();
             costTerm = app.selectedCostTerm();
-            % Keep a loaded term's type visible even if the current
-            % controller selection would not offer it
             if ~isempty(costTerm) && ~isEmptyStringList(costTerm.type) && ...
                     ~any(strcmp(types, costTerm.type))
                 types = [types, costTerm.type];
             end
-            app.CostTermTypeDropDown.Items = cellstr(types);
+        end
+
+        % MATLAB's dropdown has no event while the user types, so each term
+        % tab picks its type with a combo box made of a text field, a
+        % button and a popup list. Typing filters the popup to the types
+        % containing the text anywhere in the name. The functions below
+        % serve both tabs, with kind "cost" or "constraint".
+        function combo = termTypeCombo(app, kind)
+            if kind == "cost"
+                combo.field = app.CostTermTypeField;
+                combo.button = app.CostTermTypeButton;
+                combo.list = app.CostTermTypeList;
+                combo.term = app.selectedCostTerm();
+            else
+                combo.field = app.ConstraintTermTypeField;
+                combo.button = app.ConstraintTermTypeButton;
+                combo.list = app.ConstraintTermTypeList;
+                combo.term = app.selectedConstraintTerm();
+            end
+            % The term's type as text, '' when it has none
+            combo.type = '';
+            if ~isempty(combo.term) && ~isEmptyStringList(combo.term.type)
+                combo.type = char(combo.term.type);
+            end
+        end
+
+        function types = termTypeChoices(app, kind)
+            if kind == "cost"
+                types = app.costTermTypeChoices();
+            else
+                types = app.constraintTermTypeChoices();
+            end
+        end
+
+        % Type names containing the search text anywhere, ignoring case.
+        % Spaces stand in for underscores, as in "joint jerk", and an empty
+        % search matches everything. pick is the one type the search
+        % settles on, or "" when it is empty or matches several: a name
+        % typed in full wins over the longer names that contain it.
+        function [matches, pick] = matchTermTypes(~, items, query)
+            items = string(items);
+            query = regexprep(strtrim(string(query)), "\s+", "_");
+            pick = "";
+            if strlength(query) == 0
+                matches = items;
+                return
+            end
+            matches = items(contains(items, query, 'IgnoreCase', true));
+            exact = matches(strcmpi(matches, query));
+            if isscalar(exact)
+                pick = exact;
+            elseif isscalar(matches)
+                pick = matches;
+            end
+        end
+
+        % Closes the popup and shows the term's type in the field
+        function resetTermTypeCombo(app, kind)
+            combo = app.termTypeCombo(kind);
+            hasTerm = ~isempty(combo.term);
+            combo.list.Visible = 'off';
+            combo.field.FontColor = [0 0 0];
+            combo.field.Placeholder = '';
+            combo.field.Enable = hasTerm;
+            combo.button.Enable = hasTerm;
+            if hasTerm
+                combo.field.Value = combo.type;
+            else
+                combo.field.Value = '';
+            end
+        end
+
+        % Opens the popup under the combo box listing types, with the
+        % term's type highlighted if it is among them. The popup is hidden
+        % when there is nothing to list.
+        function openTermTypePopup(app, kind, types)
+            combo = app.termTypeCombo(kind);
+            if isempty(types)
+                combo.list.Visible = 'off';
+                return
+            end
+            rowHeight = 25; % an 18 pt list row
+            height = min(numel(types), 10) * rowHeight + 4;
+            left = combo.field.Position(1);
+            right = sum(combo.button.Position([1 3]));
+            combo.list.Items = cellstr(types);
+            combo.list.Value = {};
+            combo.list.Position = [left, combo.field.Position(2) - height, ...
+                right - left, height];
+            combo.list.Visible = 'on';
+            if any(strcmp(types, combo.type))
+                combo.list.Value = combo.type;
+                scroll(combo.list, combo.type);
+            end
+        end
+
+        % Clicking into the field starts a search: it empties, leaving the
+        % term's type as a placeholder, and every type is offered
+        function startTermTypeSearch(app, kind)
+            combo = app.termTypeCombo(kind);
+            if isempty(combo.term) || ...
+                    ~strcmp(combo.field.Value, combo.type)
+                return
+            end
+            combo.field.Placeholder = combo.type;
+            combo.field.Value = '';
+            app.openTermTypePopup(kind, app.termTypeChoices(kind));
+        end
+
+        % Runs on every keystroke. Red text means nothing matches.
+        function filterTermTypePopup(app, kind, text)
+            combo = app.termTypeCombo(kind);
+            if isempty(combo.term)
+                return
+            end
+            matches = app.matchTermTypes(app.termTypeChoices(kind), text);
+            combo.field.FontColor = ternaryColor(isempty(matches), ...
+                [0.8 0 0], [0 0 0]);
+            app.openTermTypePopup(kind, matches);
+        end
+
+        % Runs on Enter or when the field loses focus. A search that
+        % settles on one type applies it, and one that matches nothing
+        % puts the term's type back. Several matches leave the popup open
+        % to pick from, as the focus may have left for a click on it.
+        function commitTermTypeSearch(app, kind)
+            combo = app.termTypeCombo(kind);
+            text = string(combo.field.Value);
+            if isempty(combo.term) || strlength(strtrim(text)) == 0
+                return
+            end
+            [matches, pick] = app.matchTermTypes( ...
+                app.termTypeChoices(kind), text);
+            if strlength(pick) > 0
+                app.setTermType(kind, pick);
+            elseif isempty(matches)
+                app.resetTermTypeCombo(kind);
+            end
+        end
+
+        % The button opens every type, or closes an open popup
+        function toggleTermTypePopup(app, kind)
+            combo = app.termTypeCombo(kind);
+            if isempty(combo.term)
+                return
+            end
+            if combo.list.Visible
+                app.resetTermTypeCombo(kind);
+            else
+                app.openTermTypePopup(kind, app.termTypeChoices(kind));
+            end
+        end
+
+        % A click on a popup row picks that type. Clicked rather than
+        % ValueChanged, so the highlighted row can be picked too.
+        function pickTermTypeFromPopup(app, kind, event)
+            combo = app.termTypeCombo(kind);
+            index = event.InteractionInformation.Item;
+            if isempty(combo.term) || isempty(index)
+                return
+            end
+            app.setTermType(kind, string(combo.list.Items{index}));
+        end
+
+        function setTermType(app, kind, type)
+            if kind == "cost"
+                costTerm = app.selectedCostTerm();
+                if ~strcmp(type, costTerm.type)
+                    app.applyCostTermType(costTerm, type);
+                end
+                app.showSelectedCostTerm();
+                app.validateCostTerms();
+            else
+                constraintTerm = app.selectedConstraintTerm();
+                if ~strcmp(type, constraintTerm.type)
+                    app.applyConstraintTermType(constraintTerm, type);
+                end
+                app.showSelectedConstraintTerm();
+                app.validateConstraintTerms();
+            end
+            app.updateTabControls();
+        end
+
+        % A click in the field starts a search. A click anywhere else
+        % outside an open combo box closes its popup.
+        function handleTermTypeComboClick(app, clicked)
+            for kind = ["cost" "constraint"]
+                combo = app.termTypeCombo(kind);
+                if isequal(clicked, combo.field)
+                    app.startTermTypeSearch(kind);
+                elseif combo.list.Visible && ...
+                        ~isequal(clicked, combo.list) && ...
+                        ~isequal(clicked, combo.button)
+                    app.resetTermTypeCombo(kind);
+                end
+            end
         end
 
         % The component list source depends on which element the type
@@ -2251,22 +2444,14 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
         % Loads the selected term into the detail widgets on the right
         function showSelectedConstraintTerm(app)
             constraintTerm = app.selectedConstraintTerm();
+            app.resetTermTypeCombo("constraint");
             if isempty(constraintTerm)
-                % Clearing Items also clears Value; assigning an empty
-                % Value on its own is rejected once Items is populated
-                app.ConstraintTermTypeDropDown.Items = {};
                 app.ConstraintTermComponentListTextArea.Value = '';
                 app.refreshMiscConstraintParameterTable();
                 app.setConstraintTermDetailsEnabled(false, false);
                 setGuiFieldStatus([], ...
                     app.ConstraintTermComponentListStatus, "none");
                 return
-            end
-            app.refreshConstraintTermTypeItems();
-            if any(strcmp(app.ConstraintTermTypeDropDown.Items, ...
-                    constraintTerm.type))
-                app.ConstraintTermTypeDropDown.Value = ...
-                    char(constraintTerm.type);
             end
             app.ConstraintTermComponentListTextArea.Value = ...
                 strjoin(constraintTerm.componentList, ", ");
@@ -2327,17 +2512,16 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
                 app.MiscellaneousConstraintTermParametersStatus);
         end
 
-        function refreshConstraintTermTypeItems(app)
+        % The types a constraint term may take. A loaded term keeps its
+        % type on offer even if the current controller selection would not.
+        function types = constraintTermTypeChoices(app)
             types = app.availableConstraintTermTypes();
             constraintTerm = app.selectedConstraintTerm();
-            % Keep a loaded term's type visible even if the current
-            % controller selection would not offer it
             if ~isempty(constraintTerm) && ...
                     ~isEmptyStringList(constraintTerm.type) && ...
                     ~any(strcmp(types, constraintTerm.type))
                 types = [types, constraintTerm.type];
             end
-            app.ConstraintTermTypeDropDown.Items = cellstr(types);
         end
 
         function validateConstraintTerms(app)
@@ -3614,17 +3798,24 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             app.updateTabControls();
         end
 
-        % Value changed function: CostTermTypeDropDown
-        function CostTermTypeDropDownValueChanged(app, event)
-            costTerm = app.selectedCostTerm();
-            if isempty(costTerm)
-                return
-            end
-            app.applyCostTermType(costTerm, ...
-                string(app.CostTermTypeDropDown.Value));
-            app.showSelectedCostTerm();
-            app.validateCostTerms();
-            app.updateTabControls();
+        % Value changing function: CostTermTypeField
+        function CostTermTypeFieldValueChanging(app, event)
+            app.filterTermTypePopup("cost", event.Value);
+        end
+
+        % Value changed function: CostTermTypeField
+        function CostTermTypeFieldValueChanged(app, event)
+            app.commitTermTypeSearch("cost");
+        end
+
+        % Button pushed function: CostTermTypeButton
+        function CostTermTypeButtonPushed(app, event)
+            app.toggleTermTypePopup("cost");
+        end
+
+        % Clicked function: CostTermTypeList
+        function CostTermTypeListClicked(app, event)
+            app.pickTermTypeFromPopup("cost", event);
         end
 
         % Button pushed function: CostTermComponentListEditButton
@@ -3812,17 +4003,29 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             app.updateTabControls();
         end
 
-        % Value changed function: ConstraintTermTypeDropDown
-        function ConstraintTermTypeDropDownValueChanged(app, event)
-            constraintTerm = app.selectedConstraintTerm();
-            if isempty(constraintTerm)
-                return
-            end
-            app.applyConstraintTermType(constraintTerm, ...
-                string(app.ConstraintTermTypeDropDown.Value));
-            app.showSelectedConstraintTerm();
-            app.validateConstraintTerms();
-            app.updateTabControls();
+        % Value changing function: ConstraintTermTypeField
+        function ConstraintTermTypeFieldValueChanging(app, event)
+            app.filterTermTypePopup("constraint", event.Value);
+        end
+
+        % Value changed function: ConstraintTermTypeField
+        function ConstraintTermTypeFieldValueChanged(app, event)
+            app.commitTermTypeSearch("constraint");
+        end
+
+        % Button pushed function: ConstraintTermTypeButton
+        function ConstraintTermTypeButtonPushed(app, event)
+            app.toggleTermTypePopup("constraint");
+        end
+
+        % Clicked function: ConstraintTermTypeList
+        function ConstraintTermTypeListClicked(app, event)
+            app.pickTermTypeFromPopup("constraint", event);
+        end
+
+        % Window button down function: UIFigure
+        function UIFigureWindowButtonDown(app, event)
+            app.handleTermTypeComboClick(app.UIFigure.CurrentObject);
         end
 
         % Button pushed function: ConstraintTermComponentListEditButton
@@ -4114,6 +4317,7 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             app.UIFigure.Color = [0.851 0.851 0.851];
             app.UIFigure.Position = [500 500 1149 961];
             app.UIFigure.Name = 'MATLAB App';
+            app.UIFigure.WindowButtonDownFcn = createCallbackFcn(app, @UIFigureWindowButtonDown, true);
 
             % Create TreatmentOptimizationLabel
             app.TreatmentOptimizationLabel = uilabel(app.UIFigure);
@@ -4769,14 +4973,22 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             app.CostTermTypeDropDownLabel.Position = [437 753 475 23];
             app.CostTermTypeDropDownLabel.Text = 'Cost Term Type';
 
-            % Create CostTermTypeDropDown
-            app.CostTermTypeDropDown = uidropdown(app.CostTermsTab);
-            app.CostTermTypeDropDown.Items = {};
-            app.CostTermTypeDropDown.Editable = 'on';
-            app.CostTermTypeDropDown.ValueChangedFcn = createCallbackFcn(app, @CostTermTypeDropDownValueChanged, true);
-            app.CostTermTypeDropDown.FontSize = 16;
-            app.CostTermTypeDropDown.Position = [435 717 479 32];
-            app.CostTermTypeDropDown.Value = {};
+            % Create CostTermTypeField
+            app.CostTermTypeField = uieditfield(app.CostTermsTab, 'text');
+            app.CostTermTypeField.ValueChangingFcn = createCallbackFcn(app, @CostTermTypeFieldValueChanging, true);
+            app.CostTermTypeField.ValueChangedFcn = createCallbackFcn(app, @CostTermTypeFieldValueChanged, true);
+            app.CostTermTypeField.FontSize = 18;
+            app.CostTermTypeField.Enable = 'off';
+            app.CostTermTypeField.Position = [435 717 449 32];
+
+            % Create CostTermTypeButton
+            app.CostTermTypeButton = uibutton(app.CostTermsTab, 'push');
+            app.CostTermTypeButton.ButtonPushedFcn = createCallbackFcn(app, @CostTermTypeButtonPushed, true);
+            app.CostTermTypeButton.BackgroundColor = [0.96 0.96 0.96];
+            app.CostTermTypeButton.FontSize = 12;
+            app.CostTermTypeButton.Enable = 'off';
+            app.CostTermTypeButton.Position = [883 717 31 32];
+            app.CostTermTypeButton.Text = char(9660);
 
             % Create ComponentListTextAreaLabel
             app.ComponentListTextAreaLabel = uilabel(app.CostTermsTab);
@@ -4886,6 +5098,14 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             app.MiscellaneousCostTermParametersStatus.Position = [841 241 28 30];
             app.MiscellaneousCostTermParametersStatus.ImageSource = fullfile(pathToMLAPP, '..', 'Images', 'error.png');
 
+            % Create CostTermTypeList last, so the popup draws on top
+            app.CostTermTypeList = uilistbox(app.CostTermsTab);
+            app.CostTermTypeList.Items = {};
+            app.CostTermTypeList.ClickedFcn = createCallbackFcn(app, @CostTermTypeListClicked, true);
+            app.CostTermTypeList.FontSize = 18;
+            app.CostTermTypeList.Visible = 'off';
+            app.CostTermTypeList.Position = [435 500 479 216];
+
             % Create ConstraintTermsTab
             app.ConstraintTermsTab = uitab(app.TabGroup);
             app.ConstraintTermsTab.BackgroundColor = [0.851 0.851 0.851];
@@ -4963,14 +5183,22 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             app.ConstraintTermTypeDropDownLabel.Position = [437 753 475 23];
             app.ConstraintTermTypeDropDownLabel.Text = 'Constraint Term Type';
 
-            % Create ConstraintTermTypeDropDown
-            app.ConstraintTermTypeDropDown = uidropdown(app.ConstraintTermsTab);
-            app.ConstraintTermTypeDropDown.Items = {};
-            app.ConstraintTermTypeDropDown.Editable = 'on';
-            app.ConstraintTermTypeDropDown.ValueChangedFcn = createCallbackFcn(app, @ConstraintTermTypeDropDownValueChanged, true);
-            app.ConstraintTermTypeDropDown.FontSize = 16;
-            app.ConstraintTermTypeDropDown.Position = [435 717 479 32];
-            app.ConstraintTermTypeDropDown.Value = {};
+            % Create ConstraintTermTypeField
+            app.ConstraintTermTypeField = uieditfield(app.ConstraintTermsTab, 'text');
+            app.ConstraintTermTypeField.ValueChangingFcn = createCallbackFcn(app, @ConstraintTermTypeFieldValueChanging, true);
+            app.ConstraintTermTypeField.ValueChangedFcn = createCallbackFcn(app, @ConstraintTermTypeFieldValueChanged, true);
+            app.ConstraintTermTypeField.FontSize = 18;
+            app.ConstraintTermTypeField.Enable = 'off';
+            app.ConstraintTermTypeField.Position = [435 717 449 32];
+
+            % Create ConstraintTermTypeButton
+            app.ConstraintTermTypeButton = uibutton(app.ConstraintTermsTab, 'push');
+            app.ConstraintTermTypeButton.ButtonPushedFcn = createCallbackFcn(app, @ConstraintTermTypeButtonPushed, true);
+            app.ConstraintTermTypeButton.BackgroundColor = [0.96 0.96 0.96];
+            app.ConstraintTermTypeButton.FontSize = 12;
+            app.ConstraintTermTypeButton.Enable = 'off';
+            app.ConstraintTermTypeButton.Position = [883 717 31 32];
+            app.ConstraintTermTypeButton.Text = char(9660);
 
             % Create ConstraintTermComponentListTextAreaLabel
             app.ConstraintTermComponentListTextAreaLabel = uilabel(app.ConstraintTermsTab);
@@ -5027,6 +5255,14 @@ classdef TreatmentOptimizationBase < matlab.apps.AppBase
             app.MinErrorEditField.FontWeight = 'bold';
             app.MinErrorEditField.Position = [665 294 120 30];
             app.MinErrorEditField.Value = -1;
+
+            % Create ConstraintTermTypeList last, so the popup draws on top
+            app.ConstraintTermTypeList = uilistbox(app.ConstraintTermsTab);
+            app.ConstraintTermTypeList.Items = {};
+            app.ConstraintTermTypeList.ClickedFcn = createCallbackFcn(app, @ConstraintTermTypeListClicked, true);
+            app.ConstraintTermTypeList.FontSize = 18;
+            app.ConstraintTermTypeList.Visible = 'off';
+            app.ConstraintTermTypeList.Position = [435 500 479 216];
 
             % Create SolverSettingsTab
             app.SolverSettingsTab = uitab(app.TabGroup);
