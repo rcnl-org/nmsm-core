@@ -3,7 +3,9 @@
 % This function sets each coupled (dependent) coordinate from its
 % independent coordinate, as the model's CoordinateCouplerConstraints
 % require: q_d = f(q_i), and its velocity, acceleration and (if present)
-% jerk by the chain rule. The couplers come from makeKinematicConstraints.
+% jerk by the chain rule. The couplers come from makeKinematicConstraints,
+% sorted so that in a chain the upstream coupler sets the independent
+% coordinate (and its derivatives) before a downstream coupler reads it.
 %
 % (struct, struct) -> (struct)
 
