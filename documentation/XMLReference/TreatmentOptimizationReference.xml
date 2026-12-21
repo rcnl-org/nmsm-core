@@ -66,7 +66,7 @@
 		Default: true-->
 		<enforce_coordinate_ranges>true</enforce_coordinate_ranges>
 		<!--*Optional* Boolean
-		Description: Enforces the model's CoordinateCouplerConstraints. Each dependent coordinate is set from its independent coordinate at every evaluation, and its inverse dynamics load is added to the independent coordinate (muscle moment arms about the independent coordinate already include the coupled motion). Chained couplers are supported. Dependent coordinates must be in the IK data and must not be in <states_coordinate_list> or <surrogate_model_coordinate_list>, and should not be in a torque controller's <coordinate_list> (a warning is given); couplers with more than one independent coordinate, two couplers setting one coordinate, and cycles of couplers are not supported.
+		Description: Enforces the model's CoordinateCouplerConstraints. Each dependent coordinate is set from its independent coordinate at every evaluation, and its inverse dynamics load is added to the independent coordinate (muscle moment arms about the independent coordinate already include the coupled motion). Chained couplers are supported. Dependent coordinates must be in the IK data and must not be in <states_coordinate_list>, <surrogate_model_coordinate_list> or a torque controller's <coordinate_list>; couplers with more than one independent coordinate, two couplers setting one coordinate, and cycles of couplers are not supported.
 		Default: true-->
 		<enforce_coordinate_couplers>true</enforce_coordinate_couplers>
 		<!--*Optional* List of 2 doubles

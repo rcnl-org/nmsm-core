@@ -41,7 +41,6 @@ inputs.coordinateCouplers = {};
 if valueOrAlternate(inputs, 'enforceCoordinateCouplers', true)
     inputs.coordinateCouplers = makeCoordinateCouplers(inputs);
     inputs = applyCouplersToTrackedData(inputs);
-    warnOnTorqueControlledDependents(inputs);
 end
 inputs = findStatesCoordinateRanges(inputs);
 if valueOrAlternate(inputs, 'enforceCoordinateRanges', true)
@@ -78,6 +77,7 @@ if isempty(couplers)
     return
 end
 checkDependentsAreNotStates(inputs, couplers);
+checkDependentsAreNotTorqueControlled(inputs, couplers);
 [couplers, order] = sortCoordinateCouplers(couplers);
 osimCouplers = osimCouplers(order);
 % Upstream couplers are applied to the angles first, so a coupler whose
@@ -245,6 +245,38 @@ throw(MException("KinematicConstraints:DependentIsState", ...
     "<enforce_coordinate_couplers> to false."))
 end
 
+% A coupled coordinate's load is carried by its independent coordinate, so
+% its folded tracked load is 0 and a torque control on it would have
+% zero-width bounds (an initial guess of NaN, which GPOPS-II rejects with
+% an unrelated interpolation error). All of them are reported at once.
+function checkDependentsAreNotTorqueControlled(inputs, couplers)
+torqueNames = string(valueOrAlternate(inputs, ...
+    'torqueControllerCoordinateNames', strings(0)));
+dependents = string(cellfun(@(coupler) coupler.dependentCoordinate, ...
+    couplers, "UniformOutput", false));
+listed = find(ismember(dependents, torqueNames));
+if isempty(listed)
+    return
+end
+carriedBy = strings(size(listed));
+for k = 1 : length(listed)
+    coupler = couplers{listed(k)};
+    carriedBy(k) = coupler.dependentCoordinate + " by " + ...
+        coupler.independentCoordinate + " (" + coupler.name + ")";
+end
+throw(MException("KinematicConstraints:DependentIsTorqueControlled", ...
+    "The torque controller's <coordinate_list> includes " + ...
+    strjoin(dependents(listed), ", ") + ", but the model's " + ...
+    "coordinate couplers set them from other coordinates, so their " + ...
+    "loads are carried by those coordinates: " + ...
+    strjoin(carriedBy, "; ") + ". A torque control on a coupled " + ...
+    "coordinate would have no load to match. Remove " + ...
+    strjoin(dependents(listed), ", ") + " from the torque " + ...
+    "controller's <coordinate_list>, or set " + ...
+    "<enforce_coordinate_couplers> to false to ignore the model's " + ...
+    "couplers."))
+end
+
 function index = findCoupledCoordinateIndex(inputs, coordinate, couplerName)
 index = find(strcmp(inputs.coordinateNames, coordinate), 1);
 if isempty(index)
@@ -405,32 +437,6 @@ if ~isempty(dependentIndex) && ~isempty(independentIndex)
     inputs.initialJointAngles(:, dependentIndex) = ...
         evaluateCouplerFunction(coupler, ...
         inputs.initialJointAngles(:, independentIndex), 0);
-end
-end
-
-% A dependent coordinate's load is carried by its independent coordinate,
-% so its folded tracked load is 0 and a torque control on it would have
-% zero-width bounds.
-function warnOnTorqueControlledDependents(inputs)
-torqueNames = string(valueOrAlternate(inputs, ...
-    'torqueControllerCoordinateNames', strings(0)));
-warned = strings(0);
-for i = 1 : length(inputs.coordinateCouplers)
-    coupler = inputs.coordinateCouplers{i};
-    if ~any(torqueNames == coupler.dependentCoordinate) || ...
-            any(warned == coupler.dependentCoordinate)
-        continue
-    end
-    warned(end + 1) = coupler.dependentCoordinate;
-    warning("KinematicConstraints:TorqueControlledDependent", ...
-        "Coordinate %s is torque controlled, but it is set from %s " + ...
-        "by the model's coordinate coupler %s, so its load is " + ...
-        "carried by %s and its torque control has zero-width " + ...
-        "bounds. Remove it from the torque controller's " + ...
-        "<coordinate_list>, or set <enforce_coordinate_couplers> " + ...
-        "to false.", coupler.dependentCoordinate, ...
-        coupler.independentCoordinate, coupler.name, ...
-        coupler.independentCoordinate)
 end
 end
 
