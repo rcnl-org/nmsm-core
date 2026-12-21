@@ -9,8 +9,10 @@
 %     every model evaluation (applyCoordinateCouplers), and the dependent
 %     coordinate's generalized load is carried by the independent one
 %     (foldCoupledLoads).
-% The tracked joint angles and inverse dynamics loads are made consistent
-% with the couplers here, before any splines are fit to them.
+% The tracked joint angles and inverse dynamics loads (already resampled
+% to the collocation points) and the initial guess angles and loads are
+% made consistent with the couplers here, before the tracking splines are
+% fit to them (makeStateDerivatives).
 %
 % (struct) -> (struct)
 
@@ -83,8 +85,15 @@ osimCouplers = osimCouplers(order);
 % Upstream couplers are applied to the angles first, so a coupler whose
 % independent coordinate is itself coupled is fit over its coupled values
 for i = 1 : length(couplers)
+    upstream = {};
+    for j = 1 : i - 1
+        if couplers{j}.dependentCoordinate == ...
+                couplers{i}.independentCoordinate
+            upstream = couplers{j};
+        end
+    end
     couplers{i} = fitCoordinateCoupler(inputs, couplers{i}, ...
-        osimCouplers{i});
+        osimCouplers{i}, upstream);
     inputs = applyCouplerToTrackedAngles(inputs, couplers{i});
 end
 end
@@ -129,12 +138,22 @@ end
     "_moment"), "_force"), "inverse dynamics loads");
 end
 
-function coupler = fitCoordinateCoupler(inputs, coupler, osimCoupler)
+% upstream is the coupler that sets this coupler's independent coordinate
+% ({} if none). The coupled coordinate can then take any value upstream
+% gives over its own fit domain, so the fit domain covers those too.
+function coupler = fitCoordinateCoupler(inputs, coupler, osimCoupler, ...
+    upstream)
 scaleFactor = org.opensim.modeling.PropertyHelper.getValueDouble( ...
     osimCoupler.getPropertyByName('scale_factor'));
+coupler.domain = findCouplerDomain(inputs, coupler);
+if ~isempty(upstream)
+    reach = evaluateCouplerFunction(upstream, linspace( ...
+        upstream.domain(1), upstream.domain(2), 401)', 0);
+    coupler.domain = [min(coupler.domain(1), min(reach)), ...
+        max(coupler.domain(2), max(reach))];
+end
 [coefficients, coupler.center, coupler.width] = fitCouplerFunction( ...
-    osimCoupler.getFunction(), findCouplerDomain(inputs, coupler), ...
-    coupler.name);
+    osimCoupler.getFunction(), coupler.domain, coupler.name);
 % coefficients{k + 1} gives the k-th derivative with respect to the
 % coordinate, in the normalized variable (q - center) / width
 coupler.coefficients = {scaleFactor * coefficients};
@@ -376,30 +395,23 @@ for i = 1 : length(inputs.coordinateCouplers)
     inputs = applyCouplerToTrackedAngles(inputs, ...
         inputs.coordinateCouplers{i});
 end
-unfoldedMoments = inputs.experimentalJointMoments;
 inputs.experimentalJointMoments = foldCoupledLoads( ...
     inputs.experimentalJointMoments, inputs.coordinateCouplers, ...
     inputs.experimentalJointAngles);
-inputs = foldInitialJointMoments(inputs, unfoldedMoments);
+inputs = foldInitialJointMoments(inputs);
 end
 
-% The torque control initial guess comes from the initial loads. Without
-% initial guess ID data they are a copy of the tracked loads, so the folded
-% tracked loads are used; otherwise they are folded in their own label
-% order with the (coupled) initial guess angles.
-function inputs = foldInitialJointMoments(inputs, unfoldedMoments)
+% The torque control initial guess comes from the initial loads, which are
+% on the initial guess frames (without initial guess ID data, a copy of
+% the tracked loads before resampling, like the initial angles). They are
+% folded in their own label order with the coupled initial guess angles.
+function inputs = foldInitialJointMoments(inputs)
 if ~isfield(inputs, 'initialJointMoments') || ...
         isempty(inputs.initialJointMoments)
     return
 end
 labels = erase(erase(string(inputs.initialInverseDynamicsMomentLabels), ...
     "_moment"), "_force");
-if isequal(inputs.initialJointMoments, unfoldedMoments) && ...
-        isequal(labels, erase(erase(string( ...
-        inputs.inverseDynamicsMomentLabels), "_moment"), "_force"))
-    inputs.initialJointMoments = inputs.experimentalJointMoments;
-    return
-end
 angleNames = string(inputs.initialCoordinateNames);
 couplers = inputs.coordinateCouplers;
 for i = 1 : length(couplers)
