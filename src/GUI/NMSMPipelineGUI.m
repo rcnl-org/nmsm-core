@@ -113,8 +113,7 @@ classdef NMSMPipelineGUI < matlab.apps.AppBase
         % Code that executes after component creation
         function startupFcn(app)
             % These tools are not linked yet
-            for button = [app.MuscleGroupsCreatorButton, ...
-                    app.DataCollectionGuideButton]
+            for button = [app.MuscleGroupsCreatorButton]
                 button.Enable = 'off';
                 button.Tooltip = 'Coming soon';
             end
@@ -198,6 +197,10 @@ classdef NMSMPipelineGUI < matlab.apps.AppBase
         % Button pushed function: AdvancedTutorialsButton
         function AdvancedTutorialsButtonPushed(app, event)
             web("https://nmsm.rice.edu/guides-and-publications/tutorials/advanced-tutorials/advanced-tutorials/")
+        end
+
+        function DataCollectionGuideButtonPushed(app, event)
+            web("https://nmsm.rice.edu/models-and-data/data-collection-guide/")
         end
 
         % Button pushed function: NMSMPipelineInputsButton
@@ -481,6 +484,7 @@ classdef NMSMPipelineGUI < matlab.apps.AppBase
 
             % Create DataCollectionGuideButton
             app.DataCollectionGuideButton = uibutton(app.UIFigure, 'push');
+            app.DataCollectionGuideButton.ButtonPushedFcn = createCallbackFcn(app, @DataCollectionGuideButtonPushed, true);
             app.DataCollectionGuideButton.BackgroundColor = [0.851 0.851 0.851];
             app.DataCollectionGuideButton.FontSize = 25;
             app.DataCollectionGuideButton.FontWeight = 'bold';

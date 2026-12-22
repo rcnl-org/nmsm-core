@@ -56,3 +56,23 @@ compileGcpPointKinematicsMex("C:\OpenSim 4.6", 40600)
 The second argument is the version number from `getOpenSimVersion()`, used in the file name. If your Windows SDK version differs from `10.0.22621.0`, pass it as the third argument.
 
 To use a new version, open `prepareGroundContactPersonalizationInputs.m` and add it to the version checks in the `copyMexFunction` subfunction. OpenSim versions without this MEX function use `pointKinematicsMexWindowsXXXXX.mexw64`, which has the same interface.
+
+## Compiling the Treatment Optimization MEX functions
+
+Treatment Optimization uses two faster MEX functions where they are built:
+
+- `InverseDynamicsModeledValues.cpp` → `inverseDynamicsModeledValuesMexWindowsXXXXX.mexw64`. This is inverse dynamics with the same arguments and outputs as `inverseDynamicsBasedModeledValuesMexWindows.cpp`.
+- `PointKinematicsByBody.cpp` → `pointKinematicsByBodyMexWindowsXXXXX.mexw64`. This is point kinematics with the same interface as `PointKinematics.cpp`.
+
+Both resolve coordinate names once per call (shared code in `MexCoordinateIndices.h`) and write the state by index. Point kinematics reads each body's transform and velocity once per time point and computes every point on that body from them.
+
+To compile both for one OpenSim version, follow steps 1–3 above to set up the compiler. Then run, for example:
+
+```matlab
+compileTreatmentOptimizationMex("C:\OpenSim 4.5", 40500)
+compileTreatmentOptimizationMex("C:\OpenSim 4.6", 40600)
+```
+
+The first argument is the OpenSim installation folder (with its `sdk` folder), and the second is the version number from `getOpenSimVersion()`. An optional third argument gives the Windows SDK version, which defaults to `10.0.22621.0`.
+
+`hasTreatmentOptimizationMex.m` lists the versions these builds exist for (currently 4.5.0 and 4.6 or later). When you add a build for another version, update it along with the version checks in `pointKinematics.m`, `inverseDynamics.m`, and `initializeMexOrMatlabParallelFunctions.m`. Other versions keep using the older MEX functions.

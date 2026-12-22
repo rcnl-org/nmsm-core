@@ -9,17 +9,17 @@
 %
 % The objective Hessian is assembled from first-order derivatives of the
 % residual rather than from a full second-order graph (see below); the
-% result is exact, not a Gauss-Newton approximation. The weight
-% normalization constraint is a sum of squares of design variables, so its
-% value, Jacobian, and (constant) Hessian are formed analytically in
-% MATLAB instead of symbolically.
+% result is exact, not a Gauss-Newton approximation. The nonlinear
+% constraint (weight magnitude normalization) has a closed-form Jacobian
+% and Hessian formed in MATLAB, see prepareNcpWeightMagnitudeConstraint.
 %
-% normalizationTarget: (numSynergies x 1), or [] when the 'sum'
-% normalization method is used (no nonlinear equality constraint in that
-% case, so the Hessian reduces to the objective's Hessian alone since
-% linear constraints contribute no curvature).
+% constraints: from computeNeuralControlOptimization, with
+%   constraints.fcn      [] or @(x) -> [c, ceq, gc, gceq]
+%   constraints.hessian  @(x, lambdaStruct) -> Hessian of the constraint
+%                        part of the Lagrangian (zero when there are none;
+%                        linear constraints contribute no curvature)
 %
-% (struct, struct, number, Array of number) -> (struct)
+% (struct, struct, number, struct) -> (struct)
 
 % ----------------------------------------------------------------------- %
 % The NMSM Pipeline is a toolkit for model personalization and treatment  %
@@ -44,7 +44,7 @@
 % ----------------------------------------------------------------------- %
 
 function derivatives = prepareNcpCasadiDerivatives(inputs, params, ...
-    numDesignVariables, normalizationTarget)
+    numDesignVariables, constraints)
 fprintf('Setting up CasADi ...\n');
 setupTic = tic;
 import casadi.*
@@ -87,63 +87,12 @@ derivatives.costFcn = @(values) evalCostAndGradient( ...
 objectiveHessianFcn = @(values) evalObjectiveHessian( ...
     residualJacobianFn, residualCurvatureFn, values);
 
-if ~isempty(normalizationTarget)
-    % ceq_i = sum_m weights(i, m)^2 - target_i, and every weight enters
-    % exactly one ceq_i, so the constraint, its Jacobian, and its Hessian
-    % are all known in closed form. Building them in MATLAB rather than
-    % CasADi keeps the weight->activation subgraph out of Hessian
-    weightIndices = findConstrainedWeightIndices(inputs);
-    target = normalizationTarget(1:length(weightIndices));
-    derivatives.constraintFcn = @(values) evalConstraint(values, ...
-        weightIndices, target);
-    derivatives.hessianFcn = @(values, lambdaStruct) ...
-        objectiveHessianFcn(values) + makeConstraintHessian( ...
-        weightIndices, lambdaStruct.eqnonlin, numDesignVariables);
-else
-    derivatives.constraintFcn = [];
-    derivatives.hessianFcn = @(values, lambdaStruct) ...
-        objectiveHessianFcn(values);
-end
+% The constraints are built in MATLAB rather than CasADi, which keeps the
+% weight->activation subgraph out of the Hessian
+derivatives.constraintFcn = constraints.fcn;
+derivatives.hessianFcn = @(values, lambdaStruct) ...
+    objectiveHessianFcn(values) + constraints.hessian(values, lambdaStruct);
 fprintf('CasADi setup done! Time=%.2fs\n', toc(setupTic));
-end
-
-% Design variable indices of the weights in each normalization-constrained
-% synergy. Under bilateral symmetry only the first group's synergies are
-% constrained, and its weights are the leading design variables, so the
-% design variable index equals the fullValues index in both cases.
-% (struct) -> (Array of cell)
-function weightIndices = findConstrainedWeightIndices(inputs)
-if inputs.enforce_bilateral_symmetry
-    constrainedGroups = inputs.synergyGroups(1);
-else
-    constrainedGroups = inputs.synergyGroups;
-end
-numConstraints = sum(cellfun(@(group) group.numSynergies, ...
-    constrainedGroups));
-weightIndices = cell(1, numConstraints);
-index = 1;
-constraint = 1;
-for i = 1:length(constrainedGroups)
-    numMuscleGroup = length(constrainedGroups{i}.muscleNames);
-    for j = 1:constrainedGroups{i}.numSynergies
-        weightIndices{constraint} = (index : index + numMuscleGroup - 1).';
-        index = index + numMuscleGroup;
-        constraint = constraint + 1;
-    end
-end
-end
-
-% Sum_i lambda_i * d2(ceq_i)/dx2 = 2 * lambda_i on the diagonal entries
-% belonging to synergy i, since the index sets are disjoint.
-% (Array of cell, Array of number, number) -> (Array of number)
-function constraintHessian = makeConstraintHessian(weightIndices, ...
-    lambda, numDesignVariables)
-diagonal = zeros(numDesignVariables, 1);
-for i = 1:length(weightIndices)
-    diagonal(weightIndices{i}) = 2 * lambda(i);
-end
-constraintHessian = spdiags(diagonal, 0, numDesignVariables, ...
-    numDesignVariables);
 end
 
 function [cost, grad] = evalCostAndGradient(fn, values)
@@ -163,25 +112,5 @@ residualValue = full(residualValue);
 jacobianValue = sparse(jacobianValue);
 objectiveHessian = 2 * (jacobianValue.' * jacobianValue + ...
     sparse(residualCurvatureFn(values, residualValue)));
-end
-
-function [c, ceq, gc, gceq] = evalConstraint(values, weightIndices, target)
-c = [];
-gc = [];
-numConstraints = length(weightIndices);
-ceq = zeros(numConstraints, 1);
-rows = cell(1, numConstraints);
-columns = cell(1, numConstraints);
-entries = cell(1, numConstraints);
-for i = 1:numConstraints
-    synergyWeights = values(weightIndices{i});
-    ceq(i) = sum(synergyWeights .^ 2) - target(i);
-    rows{i} = weightIndices{i};
-    columns{i} = repmat(i, length(synergyWeights), 1);
-    entries{i} = 2 * synergyWeights;
-end
-% fmincon expects transposed (numDesignVariables x numConstraints) Jacobian
-gceq = sparse(vertcat(rows{:}), vertcat(columns{:}), vertcat(entries{:}), ...
-    length(values), numConstraints);
 end
 

@@ -32,7 +32,18 @@
 % permissions and limitations under the License.                          %
 % ----------------------------------------------------------------------- %
 
-function modeledValues = calcSynergyBasedModeledValues(values, inputs)
+function modeledValues = calcSynergyBasedModeledValues(values, inputs, ...
+    activationsOnly)
+if nargin > 2 && activationsOnly && any(inputs.controllerTypes(2:3))
+    % Only muscle activations, without the surrogate model and muscle
+    % moments. Used by the endpoint function, whose built-in terms only
+    % need the activations (passed to inverse dynamics)
+    modeledValues = calcMuscleActivations(values, inputs);
+    modeledValues.normalizedFiberLength = [];
+    modeledValues.normalizedFiberVelocity = [];
+    modeledValues.muscleJointMoments = [];
+    return
+end
 if any(inputs.controllerTypes(2:3))
     [jointAngles, jointVelocities] = getMuscleActuatedDOFs(values, inputs);
     [muscleTendonLength, momentArms, muscleTendonVelocity] = ...
@@ -41,19 +52,8 @@ if any(inputs.controllerTypes(2:3))
         modeledValues.normalizedFiberVelocity] = ...
         calcNormalizedFiberQuantities(inputs, muscleTendonLength, ...
         muscleTendonVelocity);
-    if inputs.controllerTypes(2)
-        synergyMuscleActivations = ...
-            calcMuscleActivationFromSynergies(values);
-    else
-        synergyMuscleActivations = [];
-    end
-    modeledValues.muscleActivations = combineMuscleActivations(values, ...
-        inputs, synergyMuscleActivations);
-    if inputs.useActivationSaturation
-        modeledValues.muscleActivations = ...
-            applyActivationSaturation(modeledValues.muscleActivations, ...
-            inputs.activationSaturationSharpness);
-    end
+    activations = calcMuscleActivations(values, inputs);
+    modeledValues.muscleActivations = activations.muscleActivations;
     if strcmp(inputs.solverType, 'gpops')
         modeledValues.muscleJointMoments = ...
             calcTreatmentOptimizationMuscleJointMoments(inputs, ...
@@ -102,12 +102,28 @@ normalizedFiberLengths = (muscleTendonLength - ...
 normalizedFiberVelocities = muscleTendonVelocity ./ velocityDenom;
 end
 
+function modeledValues = calcMuscleActivations(values, inputs)
+if inputs.controllerTypes(2)
+    synergyMuscleActivations = ...
+        calcMuscleActivationFromSynergies(values);
+else
+    synergyMuscleActivations = [];
+end
+modeledValues.muscleActivations = combineMuscleActivations(values, ...
+    inputs, synergyMuscleActivations);
+if inputs.useActivationSaturation
+    modeledValues.muscleActivations = ...
+        applyActivationSaturation(modeledValues.muscleActivations, ...
+        inputs.activationSaturationSharpness);
+end
+end
+
 function muscleActivations = calcMuscleActivationFromSynergies(values)
 muscleActivations = values.controlSynergyActivations * values.synergyWeights;
 end
 
 function [jointAngles, jointVelocities] = getMuscleActuatedDOFs(values, inputs)
-persistent indexMatrix, persistent coordinatesPerMuscle;
+persistent indexMatrix, persistent coordinatesPerMuscle, persistent muscleColumns;
 if isempty(indexMatrix)
     indexMatrix = zeros(0, 3);
     coordinatesPerMuscle = zeros(1, inputs.numMuscles);
@@ -122,10 +138,19 @@ if isempty(indexMatrix)
             end
         end
         coordinatesPerMuscle(i) = counter - 1;
+        muscleColumns{i} = indexMatrix(indexMatrix(:, 1) == i, 3);
     end
 end
 jointAngles = cell(1, inputs.numMuscles);
 jointVelocities = jointAngles;
+if ~isa(values.positions, 'casadi.MX')
+    for i = 1 : inputs.numMuscles
+        columns = muscleColumns{i};
+        jointAngles{i} = values.positions(:, columns);
+        jointVelocities{i} = values.velocities(:, columns);
+    end
+    return
+end
 if isa(values.positions, 'casadi.MX')
     for i = 1 : inputs.numMuscles
         jointAngles{i} = casadi.MX.zeros(size(values.positions, 1), ...

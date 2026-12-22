@@ -36,15 +36,22 @@ modeledValues = calcTorqueBasedModeledValues(values, setup.auxdata, ...
     modeledValues);
 modeledValues.dynamics = calcDynamicConstraint(values, setup.auxdata);
 persistent constraintTermCalculations, persistent allowedTypes;
+% GPOPS passes the same auxdata on every call, so terms updated with cached
+% indices would be lost; they are kept here instead
+persistent cachedPathTerms
 if any(cellfun(@(x) x.isEnabled == 1, setup.auxdata.path))
     if isempty(allowedTypes)
         [constraintTermCalculations, allowedTypes] = ...
             generateConstraintTermStruct("path", ...
             setup.auxdata.controllerTypes, setup.auxdata.toolName);
     end
+    if haveSameTerms(cachedPathTerms, setup.auxdata.path)
+        setup.auxdata.path = cachedPathTerms;
+    end
     [modeledValues.path, setup.auxdata.path] = calcGpopsConstraint( ...
         setup.auxdata.path, constraintTermCalculations, allowedTypes, ...
         values, modeledValues, setup.auxdata);
+    cachedPathTerms = setup.auxdata.path;
     modeledValues.path = scaleToBounds( ...
         modeledValues.path, setup.auxdata.maxPath, setup.auxdata.minPath);
 end

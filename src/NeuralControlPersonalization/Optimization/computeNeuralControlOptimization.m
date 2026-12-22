@@ -53,64 +53,65 @@ optimizerOptions = prepareOptimizerOptions(params, app);
 [optimizerOptions, cancelCleanup] = addOptimizationCancelButton( ...
     optimizerOptions, params.maxIterations, "Optimizing NCP", app);
 
-
-if ~inputs.optimize_synergy_vectors
-    % weights are fixed, not part of the design vector
-    % no weight normalization constraints to build
-    if params.useCasadi
-        derivatives = prepareNcpCasadiDerivatives(inputs, params, ...
-            numDesignVariables, []);
-        optimizerOptions = applyCasadiOptimizerOptions(optimizerOptions, ...
-            derivatives);
-        finalValues = fmincon(derivatives.costFcn, initialValues, [], [], ...
-            [], [], lowerBounds, upperbounds, [], optimizerOptions);
-    else
-        finalValues = fmincon(@(values)computeNeuralControlCostFunction(values, ...
-            inputs, params), initialValues, [], [], [], [], lowerBounds, ...
-            upperbounds, [], optimizerOptions);
+% Weight normalization: none when the weights are fixed (not design
+% variables), linear equalities for 'sum', nonlinear equalities for
+% 'magnitude'
+normalizationTarget = [];
+if inputs.optimize_synergy_vectors
+    if strcmpi(inputs.synergy_vector_normalization_method, 'magnitude')
+        normalizationTarget = sum(initWeights.^2, 2);   % (numSynergies x 1)
+    elseif ~strcmpi(inputs.synergy_vector_normalization_method, 'sum')
+        error('Unknown normalization method: %s', ...
+            inputs.synergy_vector_normalization_method);
     end
-elseif strcmpi(inputs.synergy_vector_normalization_method,'sum')
-    % linear constraints
-    if params.useCasadi
-        derivatives = prepareNcpCasadiDerivatives(inputs, params, ...
-            numDesignVariables, []);
-        optimizerOptions = applyCasadiOptimizerOptions(optimizerOptions, ...
-            derivatives);
-        finalValues = fmincon(derivatives.costFcn, initialValues, [], [], ...
-            synergyWeightEquations, synergyWeightSums, lowerBounds, ...
-            upperbounds, [], optimizerOptions);
-    else
-        finalValues = fmincon(@(values)computeNeuralControlCostFunction(values, ...
-            inputs, params), initialValues, [], [], synergyWeightEquations, ...
-            synergyWeightSums, lowerBounds, upperbounds, [], optimizerOptions);
-    end
-elseif strcmpi(inputs.synergy_vector_normalization_method,'magnitude')
-    % nonlinear constraints
-    normalizationTarget = sum(initWeights.^2, 2);   % (numSynergies x 1)
-    if params.useCasadi
-        derivatives = prepareNcpCasadiDerivatives(inputs, params, ...
-            numDesignVariables, normalizationTarget);
-        optimizerOptions = applyCasadiOptimizerOptions(optimizerOptions, ...
-            derivatives);
-        finalValues = fmincon(derivatives.costFcn, initialValues, [], [], ...
-            [], [], lowerBounds, upperbounds, derivatives.constraintFcn, ...
-            optimizerOptions);
-    else
-        finalValues = fmincon(@(values)computeNeuralControlCostFunction(values, ...
-            inputs, params), initialValues, [], [], ...
-            [], [], lowerBounds, upperbounds, ...
-            @(values)nonlinearConstraints(values, inputs, normalizationTarget),optimizerOptions);
-    end
-else
-    error('Unknown normalization method: %s', ...
-        inputs.synergy_vector_normalization_method);
 end
+constraints = prepareNonlinearConstraints(inputs, numDesignVariables, ...
+    normalizationTarget);
+
+if params.useCasadi
+    derivatives = prepareNcpCasadiDerivatives(inputs, params, ...
+        numDesignVariables, constraints);
+    optimizerOptions = applyCasadiOptimizerOptions(optimizerOptions, ...
+        derivatives);
+    costFunction = derivatives.costFcn;
+    nonlinearConstraintFunction = derivatives.constraintFcn;
+else
+    costFunction = @(values) computeNeuralControlCostFunction(values, ...
+        inputs, params);
+    if ~isempty(constraints.fcn)
+        % Closed-form constraint Jacobian; the objective gradient is still
+        % estimated by finite differences
+        optimizerOptions.SpecifyConstraintGradient = true;
+        nonlinearConstraintFunction = constraints.fcn;
+    else
+        nonlinearConstraintFunction = [];
+    end
+end
+initialValues = moveOffLowerBounds(initialValues, lowerBounds, ...
+    optimizerOptions);
+finalValues = fmincon(costFunction, initialValues, [], [], ...
+    synergyWeightEquations, synergyWeightSums, lowerBounds, upperbounds, ...
+    nonlinearConstraintFunction, optimizerOptions);
 if ~inputs.optimize_synergy_vectors
     finalValues = [inputs.fixedSynergyVectorFlat; finalValues];
 elseif inputs.enforce_bilateral_symmetry
     weightsVariables = finalValues(1:inputs.numWeightsPerGroup(1));
     finalValues = [weightsVariables; finalValues];
 end
+end
+
+% fmincon's interior-point algorithm moves every start value that sits on
+% a bound to 0.99 away from it. NNMF weights have many exact zeros, so that
+% replaces the initial guess with a very different start. Values only 0.01
+% inside the bound (IPOPT's default bound push) are kept as they are.
+% (Array of number, Array of number, struct) -> (Array of number)
+function values = moveOffLowerBounds(values, lowerBounds, optimizerOptions)
+if ~strcmpi(optimizerOptions.Algorithm, 'interior-point')
+    return
+end
+onBound = values <= lowerBounds;
+values(onBound) = lowerBounds(onBound) + ...
+    0.01 * max(1, abs(lowerBounds(onBound)));
 end
 
 % Generate constraints for synergy weight vectors and design variable lower
@@ -157,6 +158,33 @@ lowerBounds = zeros(numDesignVariables, 1);
 upperBounds = inf(numDesignVariables, 1);
 end
 
+% The 'magnitude' weight normalization constraint (when
+% normalizationTarget is given) with its closed-form Jacobian and Hessian,
+% shared by the CasADi and finite-difference paths
+% (struct, number, Array of number) -> (struct)
+function constraints = prepareNonlinearConstraints(inputs, ...
+    numDesignVariables, normalizationTarget)
+if isempty(normalizationTarget)
+    constraints.fcn = [];
+    constraints.hessian = @(values, lambdaStruct) ...
+        sparse(numDesignVariables, numDesignVariables);
+    return
+end
+magnitude = prepareNcpWeightMagnitudeConstraint(inputs, ...
+    normalizationTarget, numDesignVariables);
+constraints.fcn = @(values) evaluateNonlinearConstraints(values, ...
+    magnitude);
+constraints.hessian = @(values, lambdaStruct) ...
+    magnitude.hessian(lambdaStruct.eqnonlin);
+end
+
+function [c, ceq, gc, gceq] = evaluateNonlinearConstraints(values, ...
+    magnitude)
+c = [];
+gc = [];
+[ceq, gceq] = magnitude.evaluate(values);
+end
+
 % Set optimizer options from params struct
 function optimizerOptions = prepareOptimizerOptions(params, app)
 optimizerOptions = optimoptions('fmincon', 'UseParallel',true);
@@ -194,21 +222,4 @@ optimizerOptions.SpecifyConstraintGradient = true;
 optimizerOptions.HessianFcn = derivatives.hessianFcn;
 % UseParallel only affects finite-difference gradient
 optimizerOptions.UseParallel = false;
-end
-
-function [c, ceq] = nonlinearConstraints(values, inputs, normalizationTarget)
-if inputs.enforce_bilateral_symmetry
-    weightsPart = values(1:inputs.numWeightsPerGroup(1));
-    values = [weightsPart; values];
-end
-
-[weights, ~, ~] = findSynergyWeightsAndCommands(values, inputs);
-c = [];
-% Equality constraints: magnitude normalization per synergy
-if inputs.enforce_bilateral_symmetry
-    nSyn1 = inputs.synergyGroups{1}.numSynergies;
-    ceq = sum(weights(1:nSyn1,:).^2, 2) - normalizationTarget(1:nSyn1);
-else
-    ceq = sum(weights.^2, 2) - normalizationTarget;
-end
 end
