@@ -52,7 +52,12 @@
 using namespace OpenSim;
 using namespace SimTK;
 using namespace std;
+// Ground Contact Personalization builds this file with -DNTHREADS=1 (see
+// compileGcpPointKinematicsMex.m): its parallel workers are the only
+// level of parallelism, and each loads one copy of the model.
+#ifndef NTHREADS
 #define NTHREADS 20
+#endif
 
 static Model* osimModel[NTHREADS];
 static State* osimState[NTHREADS];

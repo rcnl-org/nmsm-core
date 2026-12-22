@@ -47,7 +47,7 @@ for foot = 1:length(inputs.surfaces)
         .jointKinematicsBSplines, inputs.surfaces{foot}.bSplineCoefficients);
     modeledValues = calcGCPModeledValues(inputs, inputs, ...
         modeledJointPositions, modeledJointVelocities, params, ...
-        length(params.tasks), foot, models);
+        length(params.tasks), foot, models, true);
 
     % footMarkerPositions = zeros(length(timePoints), 9 * 3 * length(inputs.surfaces));
     footMarkerNames(end + 1) = inputs.surfaces{foot}.markerNames.toe;

@@ -29,20 +29,18 @@
 
 function error = calcSpringConstantsErrorFromNeighbors(springConstants, ...
     gaussianWeights)
-error = zeros(1, size(gaussianWeights, 1) * size(gaussianWeights, 2));
-for i = 1:size(gaussianWeights, 1)
-    for j = 1:size(gaussianWeights, 2)
-        totalNeighborSpringValue = 0;
-        totalNeighborWeight = 0;
-        for k = 1:size(gaussianWeights, 3)
-            totalNeighborSpringValue = totalNeighborSpringValue + ...
-                gaussianWeights(i, j, k) * springConstants(k);
-            totalNeighborWeight = totalNeighborWeight + ...
-                gaussianWeights(i, j, k);
-        end
-        error((i - 1) * size(gaussianWeights, 2) + j) = ...
-            springConstants(j) - ...
-            (totalNeighborSpringValue / totalNeighborWeight);
-    end
+% Weights are frames x springs x neighbors. Every frame and spring is
+% summed at once, one neighbor at a time, in the same order as summing
+% each frame and spring separately.
+totalNeighborSpringValue = zeros(size(gaussianWeights, [1 2]));
+totalNeighborWeight = zeros(size(gaussianWeights, [1 2]));
+for k = 1:size(gaussianWeights, 3)
+    totalNeighborSpringValue = totalNeighborSpringValue + ...
+        gaussianWeights(:, :, k) * springConstants(k);
+    totalNeighborWeight = totalNeighborWeight + gaussianWeights(:, :, k);
 end
+error = reshape(springConstants, 1, []) - ...
+    (totalNeighborSpringValue ./ totalNeighborWeight);
+% Ordered by frame, then spring
+error = reshape(error', 1, []);
 end
